@@ -1,0 +1,33 @@
+# Thư viện cho bản Windows (Python 3.12, 64-bit). torch/torchvision được uv chọn bản CUDA
+# (máy có card NVIDIA) hoặc bản CPU tự động nhờ --torch-backend auto.
+torch==2.15.0
+torchvision==0.29.2
+fastapi==0.165.0
+uvicorn==0.54.0
+pydantic==2.14.4
+python-multipart==0.0.34
+pywebview==6.2.1
+numpy==2.5.5
+# mediapipe cần bản contrib (đã gồm mọi chức năng của opencv thường)
+opencv-contrib-python==5.1.0.95
+pillow==12.3.0
+mediapipe==1.2.3
+# DirectML: tăng tốc tách nền / cọ Xoá trên mọi GPU (NVIDIA, AMD, Intel)
+onnxruntime-directml==1.24.4
+pymatting==1.1.16
+numba==0.68.1
+scipy==1.18.1
+rawpy==0.28.0
+spandrel==0.4.2
+safetensors==0.8.0
+psutil==7.2.2
+# SeedVR2 (upscale tạo chi tiết)
+einops==0.8.2
+omegaconf==2.4.0
+diffusers==0.43.0
+peft==0.22.0
+rotary-embedding-torch==0.9.2
+gguf==0.19.0
+tqdm==4.70.1
+matplotlib==3.11.2
+huggingface_hub==2.5.0

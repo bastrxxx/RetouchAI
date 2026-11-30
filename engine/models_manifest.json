@@ -1,0 +1,60 @@
+{
+ "name": "RetouchAI-models",
+ "version": 1,
+ "files": [
+  {
+   "path": "face/face_landmarker.task",
+   "size": 3758596,
+   "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+   "group": "core"
+  },
+  {
+   "path": "background/BiRefNet-matting-epoch_100.onnx",
+   "size": 972667742,
+   "sha256": "6065d27c615ea27308f5b88598dd8db116eb07436c7a323ca40d13b2866c309e",
+   "group": "core"
+  },
+  {
+   "path": "background/BiRefNet_HR-matting-epoch_135.onnx",
+   "size": 1098928867,
+   "sha256": "45b7d92ce0e2e75e1c8a564a9e84c87ac9da7f4315d2deeef3674864e809aef3",
+   "group": "hr"
+  },
+  {
+   "path": "inpaint/lama_fp32.onnx",
+   "size": 208044816,
+   "sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+   "group": "core"
+  },
+  {
+   "path": "upscale/4xBHI_dat2_real.safetensors",
+   "size": 139792588,
+   "sha256": "1f651fe8e2b7ad978eee0db9c8de89b7bbfd9d2d671ffababb9baf6e2d5b38f6",
+   "group": "core"
+  },
+  {
+   "path": "upscale/4xNomos2_hq_dat2.safetensors",
+   "size": 139792588,
+   "sha256": "278c78ba9fd333ace4b02b3aeaa0254428baea20a63d3e995e2e4f8a60173f6f",
+   "group": "core"
+  },
+  {
+   "path": "upscale/GFPGANv1.4.pth",
+   "size": 348632874,
+   "sha256": "e2cd4703ab14f4d01fd1383a8a8b266f9a5833dacee8e6a79d3bf21a1b6be5ad",
+   "group": "core"
+  },
+  {
+   "path": "seedvr2/ema_vae_fp16.safetensors",
+   "size": 501324814,
+   "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1",
+   "group": "seedvr2"
+  },
+  {
+   "path": "seedvr2/seedvr2_ema_3b_fp16.safetensors",
+   "size": 6783018808,
+   "sha256": "2fd0e03a3dad24e07086750360727ca437de4ecd456f769856e960ae93e2b304",
+   "group": "seedvr2"
+  }
+ ]
+}

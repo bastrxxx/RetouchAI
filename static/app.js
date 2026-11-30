@@ -1,0 +1,1136 @@
+/* RetouchAI editor — vanilla JS */
+"use strict";
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const el = (tag, attrs = {}, html = "") => { const e = document.createElement(tag); Object.assign(e, attrs); if (html) e.innerHTML = html; return e; };
+const ICON_CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
+const ICON_X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const ICON_CHEV = '<svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+
+/* ------------------------------------------------------------------ cấu hình công cụ */
+// [key, nhãn, min, max, step, kiểu track]
+const TOOLS = {
+  portrait: [
+    { id: "blemish", title: "Xoá khuyết điểm", keys: [["blemish", "Mụn & khuyết điểm"]] },
+    { id: "skin", title: "Da", keys: [["smooth", "Làm mịn da"], ["texture", "Giữ texture"], ["even_tone", "Đều màu da"], ["brighten", "Sáng da"], ["rosy", "Hồng hào"]] },
+    { id: "eyes", title: "Mắt", keys: [["dark_circles", "Quầng thâm & bọng mắt"], ["eye_brighten", "Sáng mắt"], ["eyes", "Mắt to"]] },
+    { id: "mouth", title: "Răng & môi", keys: [["teeth_whiten", "Trắng răng"], ["lips", "Son môi"]] },
+    { id: "shape", title: "Khuôn mặt", keys: [["slim", "Thon mặt"], ["chin", "Cằm", -1, 1], ["nose", "Thon mũi"]] },
+  ],
+  color: [
+    { id: "wb", title: "Cân bằng trắng", keys: [["temperature", "Nhiệt độ", -100, 100, 1, "temp"], ["tint", "Tông màu", -100, 100, 1, "tint"]] },
+    { id: "light", title: "Tông sáng", keys: [["exposure", "Phơi sáng", -5, 5, 0.05], ["contrast", "Tương phản", -100, 100, 1], ["highlights", "Vùng sáng", -100, 100, 1], ["shadows", "Vùng tối", -100, 100, 1], ["whites", "Trắng", -100, 100, 1], ["blacks", "Đen", -100, 100, 1]] },
+    { id: "presence", title: "Hiện diện", keys: [["texture_amt", "Texture", -100, 100, 1], ["clarity", "Độ rõ (Clarity)", -100, 100, 1], ["dehaze", "Khử sương (Dehaze)", -100, 100, 1], ["vibrance", "Độ tươi", -100, 100, 1], ["saturation", "Bão hoà", -100, 100, 1]] },
+    { id: "curve", title: "Đường cong tông màu", custom: "curve", keys: [["curve"]] },
+    { id: "hsl", title: "Pha trộn màu (HSL)", custom: "hsl", keys: ["hue", "sat", "lum"].flatMap((p) => ["red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta"].map((b) => [`${p}_${b}`])) },
+    { id: "grading", title: "Chỉnh màu (Color Grading)", custom: "grading", keys: ["shadow", "mid", "high", "global"].flatMap((z) => ["hue", "sat", "lum"].map((c) => [`cg_${z}_${c}`])).concat([["cg_blend"], ["cg_balance"]]) },
+    { id: "detail", title: "Chi tiết", keys: [["sharpen", "Làm nét", 0, 150, 1], ["sharpen_radius", "Bán kính làm nét", 0.5, 3, 0.1], ["noise", "Khử nhiễu", 0, 100, 1], ["color_noise", "Khử nhiễu màu", 0, 100, 1]] },
+    { id: "effects", title: "Hiệu ứng", keys: [["vignette", "Vignette", -100, 100, 1], ["vignette_mid", "Điểm giữa", 0, 100, 1], ["vignette_feather", "Độ mềm", 0, 100, 1], ["grain", "Hạt film", 0, 100, 1], ["grain_size", "Cỡ hạt", 0, 100, 1]] },
+  ],
+};
+const BG_KEYS = ["bg_mode", "bg_color", "bg_blur", "bg_model", "bg_image_id", "hair_fix"];
+const PORTRAIT_KEYS = TOOLS.portrait.flatMap((s) => s.keys.map((k) => k[0]));
+const COLOR_KEYS = TOOLS.color.flatMap((s) => s.keys.map((k) => k[0]));
+const BANDS = [["red", "Đỏ", 0], ["orange", "Cam", 30], ["yellow", "Vàng", 60], ["green", "Lục", 120], ["aqua", "Ngọc", 180], ["blue", "Lam", 240], ["purple", "Tím", 280], ["magenta", "Hồng", 320]];
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+const SYNC_GROUPS = [
+  { id: "skin", label: "Da & khuyết điểm", keys: ["blemish", "smooth", "texture", "even_tone", "brighten", "rosy"] },
+  { id: "eyes", label: "Mắt, răng & môi", keys: ["dark_circles", "eye_brighten", "teeth_whiten", "lips"] },
+  { id: "shape", label: "Khuôn mặt", keys: ["slim", "chin", "nose", "eyes"] },
+  { id: "color", label: "Màu cơ bản", keys: COLOR_KEYS },
+  { id: "bg", label: "Nền", keys: BG_KEYS },
+  { id: "upscale", label: "Upscale AI", keys: ["upscale", "up_engine", "up_mode", "up_face"] },
+];
+
+const BUILTIN = [
+  { name: "Tự nhiên", c: "#5b8def", s: { smooth: .45, texture: .8, blemish: .6, even_tone: .25, dark_circles: .4 } },
+  { name: "Studio", c: "#7a6cf0", s: { smooth: .6, texture: .65, blemish: .8, even_tone: .4, brighten: .1, dark_circles: .6, eye_brighten: .3, teeth_whiten: .4, contrast: 10, vibrance: 10 } },
+  { name: "Cưới", c: "#e58aa8", s: { smooth: .7, texture: .55, blemish: .8, even_tone: .45, brighten: .15, rosy: .25, dark_circles: .6, eye_brighten: .3, teeth_whiten: .5, lips: .2, slim: .2, temperature: 8, highlights: -20, shadows: 15, vibrance: 12 } },
+  { name: "Kỷ yếu", c: "#36b7a0", s: { smooth: .6, texture: .6, blemish: .9, even_tone: .4, brighten: .2, dark_circles: .5, teeth_whiten: .4, exposure: .1, vibrance: 10 } },
+  { name: "Beauty", c: "#f08a5d", s: { smooth: .85, texture: .4, blemish: 1, even_tone: .6, brighten: .25, rosy: .35, dark_circles: .8, eye_brighten: .5, teeth_whiten: .6, lips: .35, slim: .35, eyes: .25, nose: .2 } },
+  { name: "Nam giới", c: "#4a5568", s: { smooth: .3, texture: .9, blemish: .6, even_tone: .2, dark_circles: .4, contrast: 12 } },
+  { name: "Ảnh thẻ", c: "#94a3b8", s: { smooth: .5, texture: .7, blemish: .8, even_tone: .4, dark_circles: .5, bg_mode: "color", bg_color: "#ffffff" } },
+  { name: "Điện ảnh", c: "#2b6777", s: { temperature: -6, contrast: 12, highlights: -30, shadows: 15, clarity: 10, saturation: -10, curve: { rgb: [[0, 14], [70, 60], [190, 202], [255, 246]], r: [[0, 0], [255, 255]], g: [[0, 0], [255, 255]], b: [[0, 0], [255, 255]] }, cg_shadow_hue: 195, cg_shadow_sat: 35, cg_high_hue: 38, cg_high_sat: 28, vignette: -20 } },
+  { name: "Film ấm", c: "#c08a3e", s: { temperature: 14, contrast: -6, highlights: -20, shadows: 18, saturation: -8, hue_green: -20, sat_green: -30, curve: { rgb: [[0, 26], [128, 132], [255, 240]], r: [[0, 0], [255, 255]], g: [[0, 0], [255, 255]], b: [[0, 8], [255, 245]] }, cg_high_hue: 40, cg_high_sat: 20, cg_shadow_hue: 25, cg_shadow_sat: 12, grain: 25 } },
+];
+
+const BG_MODES = [
+  ["keep", "Gốc", '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/></svg>'],
+  ["transparent", "Xoá nền", '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="3 3"/><circle cx="12" cy="11" r="3"/></svg>'],
+  ["color", "Màu trơn", '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="currentColor" opacity=".35"/><circle cx="12" cy="11" r="3"/></svg>'],
+  ["blur", "Xoá phông", '<svg viewBox="0 0 24 24"><circle cx="6" cy="8" r="2"/><circle cx="18" cy="7" r="3"/><circle cx="17" cy="17" r="2"/><circle cx="9" cy="15" r="3"/></svg>'],
+  ["image", "Ảnh nền", '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>'],
+];
+const SWATCHES = ["#ffffff", "#ececec", "#c8c8c8", "#1f1f1f", "#2f6fdf", "#8db8ff", "#d64545", "#f3cfc8", "#cfe6d4", "#f5e6c8"];
+const BG_MODELS = [["birefnet-matting", "BiRefNet Matting – chân dung, tóc đẹp (khuyên dùng)"], ["birefnet-hr-matting", "BiRefNet HR Matting 2048 – siêu nét, 2–3 phút"], ["birefnet-portrait", "BiRefNet Portrait – nhanh"], ["birefnet-general", "BiRefNet General – sản phẩm, vật thể"]];
+
+/* ------------------------------------------------------------------ trạng thái */
+const S = {
+  defaults: {}, cfg: {}, images: [], cur: null, sel: new Set(), compare: "after", zoomMode: "fit",
+  scale: 1, tx: 0, ty: 0, split: 50, rightTab: "portrait", userPresets: [], bgThumbs: {},
+  brush: { mode: null, bgMode: null, size: 40 }, space: false, healPending: false,
+  closed: (() => { try { return JSON.parse(localStorage.getItem("closedSections") || "{}"); } catch { return {}; } })(),
+};
+const cur = () => S.images.find((i) => i.id === S.cur);
+const settings = () => cur()?.settings;
+
+/* ------------------------------------------------------------------ API */
+async function api(path, opts = {}) {
+  const o = { ...opts };
+  if (o.json !== undefined) { o.method = o.method || "POST"; o.headers = { "Content-Type": "application/json" }; o.body = JSON.stringify(o.json); delete o.json; }
+  const r = await fetch(path, o);
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r;
+}
+const hasNative = () => !!(window.pywebview && window.pywebview.api);
+
+function toast(msg, ms = 2400) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+let busyTimer = null;
+function busy(on, text = "Đang xử lý", delay = 220) {
+  clearTimeout(busyTimer);
+  if (on) busyTimer = setTimeout(() => { $("#busyText").textContent = text; $("#busy").hidden = false; }, delay);
+  else $("#busy").hidden = true;
+}
+
+/* ------------------------------------------------------------------ nhập ảnh */
+async function importDialog() {
+  if (hasNative()) {
+    const paths = await window.pywebview.api.open_files();
+    if (paths && paths.length) await importPaths(paths);
+  } else $("#fileInput").click();
+}
+async function importFiles(files) {
+  files = [...files].filter((f) => f.size);
+  if (!files.length) return;
+  busy(true, `Đang nhập ${files.length} ảnh`);
+  const fd = new FormData(); files.forEach((f) => fd.append("files", f));
+  try { addImages(await (await api("/api/import", { method: "POST", body: fd })).json()); }
+  catch (e) { toast("Lỗi nhập ảnh: " + e.message); }
+  busy(false);
+}
+async function importPaths(paths) {
+  busy(true, `Đang nhập ${paths.length} ảnh`);
+  try { addImages(await (await api("/api/import_paths", { json: { paths } })).json()); }
+  catch (e) { toast("Lỗi nhập ảnh: " + e.message); }
+  busy(false);
+}
+function addImages(list) {
+  const errs = list.filter((x) => x.error);
+  const ok = list.filter((x) => !x.error);
+  ok.forEach((x) => {
+    const st = clone(S.defaults);
+    S.images.push({ ...x, settings: st, hist: [{ label: "Ảnh gốc", s: clone(st) }], hi: 0, url: null, faces: null });
+  });
+  if (errs.length) toast(`Không mở được ${errs.length} tệp`);
+  renderStrip();
+  if (ok.length && (!S.cur || !cur())) select(ok[0].id);
+  updateChrome();
+}
+
+/* ------------------------------------------------------------------ chọn ảnh */
+function select(id) {
+  S.cur = id;
+  const im = cur();
+  $("#fileName").textContent = im ? im.name : "Chưa có ảnh";
+  const frame = $("#frame");
+  const s = Math.min(1, 1600 / Math.max(im.w, im.h));
+  im.pw = Math.round(im.w * s); im.ph = Math.round(im.h * s);
+  frame.style.width = im.pw + "px"; frame.style.height = im.ph + "px";
+  const pc = $("#paint"); pc.width = im.pw; pc.height = im.ph;
+  $("#imgBefore").src = `/api/original/${id}`;
+  $("#imgAfter").src = im.url || `/api/original/${id}`;
+  $("#imgAfter").decode().then(computeHistogram).catch(() => {});
+  updateChrome();  // hiện stage trước để đo kích thước khung
+  setZoom("fit");
+  renderStrip(); renderTools(); renderHistory();
+  if (isEdited(im) && !im.url) scheduleRender(0);
+  if (im.faces === null) api(`/api/analyze/${id}`).then((r) => r.json()).then((d) => { im.faces = d.faces; updateChrome(); }).catch(() => {});
+}
+
+function isEdited(im) {
+  return Object.keys(S.defaults).some((k) => k !== "texture" && JSON.stringify(im.settings[k]) !== JSON.stringify(S.defaults[k]))
+    || (im.settings.smooth > 0 && im.settings.texture !== S.defaults.texture);
+}
+
+function updateChrome() {
+  const im = cur();
+  $("#dropzone").hidden = !!im; $("#stage").hidden = !im;
+  $("#undoBtn").disabled = !im || im.hi <= 0;
+  $("#redoBtn").disabled = !im || im.hi >= im.hist.length - 1;
+  $("#exportBtn").disabled = !im; $("#syncBtn").disabled = S.images.length < 2;
+  $("#countLabel").textContent = S.sel.size > 1 ? `${S.sel.size}/${S.images.length} đã chọn` : `${S.images.length} ảnh`;
+  const b = $("#faceBadge");
+  if (im && im.faces !== null) { b.hidden = false; b.textContent = im.faces ? `${im.faces} khuôn mặt` : "Không thấy khuôn mặt"; b.classList.toggle("none", !im.faces); }
+  else b.hidden = true;
+}
+
+/* ------------------------------------------------------------------ filmstrip */
+function renderStrip() {
+  const strip = $("#strip"); strip.innerHTML = "";
+  S.images.forEach((im) => {
+    const t = el("div", { className: "thumb" });
+    t.classList.toggle("cur", im.id === S.cur);
+    t.classList.toggle("sel", S.sel.has(im.id));
+    t.classList.toggle("is-edited", isEdited(im));
+    t.innerHTML = `<img src="${im.thumbUrl || `/api/thumb/${im.id}`}"><span class="edited">${ICON_CHECK}</span><button class="x" title="Gỡ khỏi danh sách">${ICON_X}</button><span class="nm"></span>`;
+    t.querySelector(".nm").textContent = im.name;
+    t.onclick = (e) => {
+      if (e.metaKey || e.ctrlKey) { S.sel.has(im.id) ? S.sel.delete(im.id) : S.sel.add(im.id); renderStrip(); updateChrome(); return; }
+      if (e.shiftKey && S.cur) {
+        const a = S.images.findIndex((x) => x.id === S.cur), b = S.images.findIndex((x) => x.id === im.id);
+        S.images.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => S.sel.add(x.id));
+        renderStrip(); updateChrome(); return;
+      }
+      S.sel = new Set([im.id]); select(im.id);
+    };
+    t.querySelector(".x").onclick = (e) => { e.stopPropagation(); removeImage(im.id); };
+    strip.appendChild(t);
+  });
+}
+function removeImage(id) {
+  const idx = S.images.findIndex((x) => x.id === id);
+  if (idx < 0) return;
+  api(`/api/images/${id}`, { method: "DELETE" }).catch(() => {});
+  S.images.splice(idx, 1); S.sel.delete(id);
+  if (S.cur === id) { S.cur = null; const n = S.images[Math.min(idx, S.images.length - 1)]; if (n) select(n.id); }
+  renderStrip(); updateChrome();
+}
+
+/* ------------------------------------------------------------------ công cụ (panel phải) */
+function fmt(k, v, min, max) {
+  if (k === "exposure") return (v > 0 ? "+" : "") + Number(v).toFixed(2);
+  if (k === "sharpen_radius") return Number(v).toFixed(1);
+  if (max <= 1) return String(Math.round(v * 100));
+  return (v > 0 ? "+" : "") + Math.round(v);
+}
+function trackPct(input) {
+  const p = ((input.value - input.min) / (input.max - input.min)) * 100;
+  input.style.setProperty("--p", p + "%");
+}
+
+function renderTools() {
+  const body = $("#toolBody"); body.innerHTML = "";
+  $$("#rightTabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === S.rightTab));
+  const st = settings();
+  if (!st) { body.innerHTML = '<p class="hint" style="padding-top:12px">Nhập ảnh để bắt đầu chỉnh sửa.</p>'; return; }
+  syncBrush();
+  if (S.rightTab === "background") return renderBgTools(body, st);
+  if (S.rightTab === "remove") return renderRemoveTools(body, st);
+  if (S.rightTab === "upscale") return renderUpscaleTools(body, st);
+
+  if (S.rightTab === "color") body.appendChild(histogramBox());
+  for (const sec of TOOLS[S.rightTab]) {
+    const box = el("div", { className: "section" });
+    box.classList.toggle("closed", !!S.closed[sec.id]);
+    box.innerHTML = `<div class="sec-head">${ICON_CHEV}<h4>${sec.title}</h4><span class="dot"></span><button class="reset">Đặt lại</button></div><div class="sec-body"></div>`;
+    const secBody = box.querySelector(".sec-body");
+    const refreshDirty = () => box.classList.toggle("dirty", sec.keys.some(([k]) => !same(st[k], S.defaults[k])));
+    if (sec.custom) CUSTOM[sec.custom](secBody, st, refreshDirty);
+    else for (const [k, label, min = 0, max = 1, step = 0.01, kind] of sec.keys) {
+      const c = el("div", { className: "ctl" });
+      c.innerHTML = `<div class="ctl-top"><label></label><output></output></div><input type="range">`;
+      c.querySelector("label").textContent = label;
+      const inp = c.querySelector("input"), out = c.querySelector("output");
+      Object.assign(inp, { min, max, step, value: st[k] });
+      if (kind) inp.classList.add(kind); else if (min < 0) inp.classList.add("bipolar");
+      const sync = () => { out.textContent = fmt(k, +inp.value, min, max); trackPct(inp); c.classList.toggle("changed", +inp.value !== S.defaults[k]); refreshDirty(); };
+      sync();
+      inp.oninput = () => { st[k] = +inp.value; sync(); scheduleRender(); };
+      inp.onchange = () => commit(`${label} ${fmt(k, st[k], min, max)}`);
+      inp.ondblclick = () => { st[k] = S.defaults[k]; inp.value = st[k]; sync(); scheduleRender(0); commit(`${label}: đặt lại`); };
+      secBody.appendChild(c);
+    }
+    refreshDirty();
+    box.querySelector(".sec-head").onclick = (e) => {
+      if (e.target.closest(".reset")) return;
+      box.classList.toggle("closed"); S.closed[sec.id] = box.classList.contains("closed");
+      try { localStorage.setItem("closedSections", JSON.stringify(S.closed)); } catch {}
+    };
+    box.querySelector(".reset").onclick = () => {
+      sec.keys.forEach(([k]) => (st[k] = clone(S.defaults[k])));
+      commit(`Đặt lại ${sec.title.toLowerCase()}`); renderTools(); scheduleRender(0);
+    };
+    body.appendChild(box);
+  }
+}
+
+function renderBgTools(body, st) {
+  const sec = el("div", { className: "section" });
+  sec.innerHTML = `<div class="sec-head"><h4>Chế độ nền</h4></div><div class="chips"></div>`;
+  const chips = sec.querySelector(".chips");
+  BG_MODES.forEach(([v, label, icon]) => {
+    const b = el("button", { className: "chip" + (st.bg_mode === v ? " on" : "") }, icon + `<span>${label}</span>`);
+    b.onclick = () => { st.bg_mode = v; commit(`Nền: ${label}`); renderTools(); scheduleRender(0); };
+    chips.appendChild(b);
+  });
+  body.appendChild(sec);
+
+  if (st.bg_mode === "color") {
+    const s2 = el("div", { className: "section" });
+    s2.innerHTML = `<div class="sec-head"><h4>Màu nền</h4></div><div class="swatches"></div>`;
+    const sw = s2.querySelector(".swatches");
+    SWATCHES.forEach((c) => {
+      const b = el("button", { className: "swatch" + (st.bg_color.toLowerCase() === c ? " on" : ""), title: c });
+      b.style.background = c; if (c === "#ffffff") b.style.boxShadow = "inset 0 0 0 1px #3a3f48";
+      b.onclick = () => { st.bg_color = c; commit(`Màu nền ${c}`); renderTools(); scheduleRender(0); };
+      sw.appendChild(b);
+    });
+    const pk = el("label", { className: "swatch picker" + (SWATCHES.includes(st.bg_color.toLowerCase()) ? "" : " on"), title: "Màu tuỳ chọn" });
+    const ci = el("input", { type: "color", value: st.bg_color });
+    ci.oninput = () => { st.bg_color = ci.value; scheduleRender(); };
+    ci.onchange = () => { commit(`Màu nền ${ci.value}`); renderTools(); };
+    pk.appendChild(ci); sw.appendChild(pk);
+    body.appendChild(s2);
+  }
+  if (st.bg_mode === "blur") {
+    const s2 = el("div", { className: "section" });
+    s2.innerHTML = `<div class="sec-head"><h4>Xoá phông</h4></div><div class="ctl"><div class="ctl-top"><label>Độ mờ</label><output></output></div><input type="range" min="5" max="80" step="1"></div>`;
+    const inp = s2.querySelector("input"), out = s2.querySelector("output");
+    inp.value = st.bg_blur; out.textContent = st.bg_blur; trackPct(inp);
+    inp.oninput = () => { st.bg_blur = +inp.value; out.textContent = inp.value; trackPct(inp); scheduleRender(); };
+    inp.onchange = () => commit(`Độ mờ nền ${inp.value}`);
+    body.appendChild(s2);
+  }
+  if (st.bg_mode === "image") {
+    const s2 = el("div", { className: "section" });
+    s2.innerHTML = `<div class="sec-head"><h4>Ảnh nền</h4></div><div class="bg-thumb">+ Chọn ảnh nền</div>`;
+    const th = s2.querySelector(".bg-thumb");
+    if (st.bg_image_id && S.bgThumbs[st.bg_image_id]) { th.style.backgroundImage = `url(${S.bgThumbs[st.bg_image_id]})`; th.textContent = ""; }
+    th.onclick = () => $("#bgFileInput").click();
+    body.appendChild(s2);
+  }
+  if (st.bg_mode !== "keep") {
+    const sh = el("div", { className: "section" });
+    sh.innerHTML = `<div class="sec-head"><h4>Sửa tóc bằng AI</h4></div><div class="hf"></div>
+      <p class="hint">Làm gọn viền tóc bị lem/mờ và để AI vẽ bù tóc vào các lỗ hở giữa các lọn (chỗ nền lọt qua). 0 = giữ nguyên kết quả tách, 50 = khuyên dùng, 100 = viền gọn nhất.</p>`;
+    sh.querySelector(".hf").appendChild(sliderRow("Mức sửa", Math.round((st.hair_fix ?? 0.5) * 100), 0, 100, 1,
+      (v) => { st.hair_fix = v / 100; scheduleRender(250); }, (v) => commit(`Sửa tóc bằng AI ${v}`), null, Math.round(S.defaults.hair_fix * 100)));
+    body.appendChild(sh);
+
+    const sr = el("div", { className: "section" });
+    const n = (st.strokes || []).filter((x) => x.m !== "heal").length;
+    sr.innerHTML = `<div class="sec-head"><h4>Tinh chỉnh vùng chọn</h4></div>
+      <div class="chips two">
+        <button class="chip keep" data-m="keep"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg><span>Cọ giữ lại</span></button>
+        <button class="chip erase" data-m="erase"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M8 12h8"/></svg><span>Cọ xoá nền</span></button>
+      </div>
+      <div class="brush-size"></div>
+      <div class="stat"><span>Số nét</span><b>${n}</b></div>
+      <div class="row-btns"><button class="btn" data-a="undo" ${n ? "" : "disabled"}>Bỏ nét cuối</button><button class="btn" data-a="clear" ${n ? "" : "disabled"}>Xoá các nét</button></div>
+      <p class="hint">Tô <b>Giữ lại</b> lên phần tóc, tay, vai bị AI cắt mất; tô <b>Xoá nền</b> lên phần nền còn sót. Giữ <span class="kbd">Space</span> để kéo ảnh, <span class="kbd">[</span> <span class="kbd">]</span> đổi cỡ cọ.</p>`;
+    sr.querySelectorAll(".chip").forEach((b) => {
+      b.classList.toggle("on", S.brush.bgMode === b.dataset.m);
+      b.onclick = () => { S.brush.bgMode = S.brush.bgMode === b.dataset.m ? null : b.dataset.m; renderTools(); };
+    });
+    sr.querySelector(".brush-size").appendChild(brushSizeCtl());
+    sr.querySelector('[data-a="undo"]').onclick = () => removeStrokes((x) => x.m !== "heal", true, "Bỏ nét tinh chỉnh nền");
+    sr.querySelector('[data-a="clear"]').onclick = () => removeStrokes((x) => x.m !== "heal", false, "Xoá nét tinh chỉnh nền");
+    body.appendChild(sr);
+
+    const s3 = el("div", { className: "section" });
+    s3.innerHTML = `<div class="sec-head"><h4>Mô hình tách nền</h4></div><div class="field-row"><select></select></div><p class="hint">Lần đầu tách nền mỗi ảnh mất khoảng 20–30 giây (AI matting + tính lại từng sợi tóc + khử màu nền dính viền); sau đó chỉnh các thông số khác gần như tức thì. Bản HR 2048 cho viền nét nhất nhưng mất 2–3 phút mỗi ảnh.</p>`;
+    const sel = s3.querySelector("select");
+    BG_MODELS.filter(([v]) => (S.cfg.bg_models || {})[v] !== false).forEach(([v, l]) => sel.appendChild(el("option", { value: v, textContent: l + (v === "birefnet-hr-matting" && !modelsHave("hr") ? " (tải thêm 1,1GB)" : ""), selected: st.bg_model === v })));
+    sel.onchange = async () => {
+      if (sel.value === "birefnet-hr-matting" && !modelsHave("hr")) {
+        sel.value = st.bg_model;
+        if (!(await downloadModels("hr"))) return;
+        sel.value = "birefnet-hr-matting";
+      }
+      st.bg_model = sel.value; commit("Đổi mô hình tách nền"); scheduleRender(0);
+    };
+    body.appendChild(s3);
+  }
+}
+
+
+/* ------------------------------------------------------------------ chỉnh màu chuyên sâu */
+function sliderRow(label, value, min, max, step, onInput, onChange, track, dflt = 0) {
+  const c = el("div", { className: "ctl" });
+  c.innerHTML = `<div class="ctl-top"><label></label><output></output></div><input type="range">`;
+  c.querySelector("label").textContent = label;
+  const inp = c.querySelector("input"), out = c.querySelector("output");
+  Object.assign(inp, { min, max, step, value });
+  if (track) inp.style.setProperty("--track", track); else if (min < 0) inp.classList.add("bipolar");
+  const sync = () => { const v = +inp.value; out.textContent = (v > 0 && min < 0 ? "+" : "") + Math.round(v); trackPct(inp); c.classList.toggle("changed", v !== dflt); };
+  sync();
+  inp.oninput = () => { sync(); onInput(+inp.value); };
+  inp.onchange = () => onChange(+inp.value);
+  inp.ondblclick = () => { inp.value = dflt; sync(); onInput(dflt); onChange(dflt); };
+  return c;
+}
+const hsv2css = (h, s = 1, v = 1) => {
+  const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return `rgb(${Math.round(f(5) * 255)},${Math.round(f(3) * 255)},${Math.round(f(1) * 255)})`;
+};
+
+// ---- Đường cong: nội suy cubic đơn điệu giống engine
+function curveFn(pts) {
+  const p = [...pts].sort((a, b) => a[0] - b[0]);
+  const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), n = p.length;
+  const d = []; for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / Math.max(1e-9, xs[i + 1] - xs[i]));
+  const m = new Array(n).fill(0);
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] > 0 ? 2 / (1 / d[i - 1] + 1 / d[i]) : 0;
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  return (x) => {
+    if (x <= xs[0]) return ys[0]; if (x >= xs[n - 1]) return ys[n - 1];
+    let k = 0; while (k < n - 2 && x > xs[k + 1]) k++;
+    const h = xs[k + 1] - xs[k], u = (x - xs[k]) / h;
+    return (2 * u ** 3 - 3 * u ** 2 + 1) * ys[k] + (u ** 3 - 2 * u ** 2 + u) * h * m[k] + (-2 * u ** 3 + 3 * u ** 2) * ys[k + 1] + (u ** 3 - u ** 2) * h * m[k + 1];
+  };
+}
+const CURVE_COLORS = { rgb: "#e8eaf0", r: "#ff5a5a", g: "#3fd27a", b: "#4d8bff" };
+S.curveCh = "rgb";
+function curveEditor(body, st, dirty) {
+  const wrap = el("div", { className: "curve" });
+  wrap.innerHTML = `<div class="seg full curve-ch">${["rgb", "r", "g", "b"].map((c) => `<button data-c="${c}"><i style="background:${CURVE_COLORS[c]}"></i>${c === "rgb" ? "RGB" : c.toUpperCase()}</button>`).join("")}</div>
+    <canvas width="560" height="560"></canvas>
+    <p class="hint">Bấm để thêm điểm, kéo để chỉnh, bấm đúp hoặc kéo ra ngoài để xoá điểm.</p>`;
+  const cv = wrap.querySelector("canvas"), ctx = cv.getContext("2d"), N = 560;
+  const pts = () => st.curve[S.curveCh];
+  const draw = () => {
+    ctx.clearRect(0, 0, N, N);
+    ctx.fillStyle = "#121418"; ctx.fillRect(0, 0, N, N);
+    const h = S.hist; // histogram nền
+    if (h) {
+      const arr = S.curveCh === "rgb" ? h.l : h[S.curveCh];
+      const mx = Math.max(...arr.slice(2, 254)) || 1;
+      ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.beginPath(); ctx.moveTo(0, N);
+      arr.forEach((v, i) => ctx.lineTo((i / 255) * N, N - Math.min(1, v / mx) * N * 0.9)); ctx.lineTo(N, N); ctx.fill();
+    }
+    ctx.strokeStyle = "rgba(255,255,255,.08)"; ctx.lineWidth = 2;
+    for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo((i * N) / 4, 0); ctx.lineTo((i * N) / 4, N); ctx.moveTo(0, (i * N) / 4); ctx.lineTo(N, (i * N) / 4); ctx.stroke(); }
+    ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.beginPath(); ctx.moveTo(0, N); ctx.lineTo(N, 0); ctx.stroke();
+    ["r", "g", "b", "rgb"].forEach((c) => {
+      if (c !== S.curveCh && same(st.curve[c], [[0, 0], [255, 255]])) return;
+      const f = curveFn(st.curve[c]);
+      ctx.strokeStyle = CURVE_COLORS[c]; ctx.globalAlpha = c === S.curveCh ? 1 : 0.35; ctx.lineWidth = c === S.curveCh ? 3 : 2;
+      ctx.beginPath(); for (let x = 0; x <= 255; x++) { const y = Math.max(0, Math.min(255, f(x))); const px = (x / 255) * N, py = N - (y / 255) * N; x ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+    pts().forEach(([x, y]) => { ctx.fillStyle = "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc((x / 255) * N, N - (y / 255) * N, 9, 0, 7); ctx.fill(); ctx.stroke(); });
+    wrap.querySelectorAll(".curve-ch button").forEach((b) => b.classList.toggle("on", b.dataset.c === S.curveCh));
+  };
+  S.redrawCurve = draw;
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 255, (1 - (e.clientY - r.top) / r.height) * 255, r]; };
+  const set = (p) => { st.curve = { ...st.curve, [S.curveCh]: p }; draw(); dirty(); scheduleRender(); };
+  let drag = -1;
+  cv.onpointerdown = (e) => {
+    const [x, y, r] = pos(e), p = pts().map((q) => [...q]);
+    const tol = (14 / r.width) * 255;
+    drag = p.findIndex(([px, py]) => Math.hypot(px - x, py - y) < tol);
+    if (drag < 0) { p.push([Math.round(x), Math.round(curveFn(p)(x))]); p.sort((a, b) => a[0] - b[0]); drag = p.findIndex((q) => q[0] === Math.round(x)); }
+    cv.setPointerCapture(e.pointerId); set(p);
+  };
+  cv.onpointermove = (e) => {
+    if (drag < 0) return;
+    const [x, y] = pos(e), p = pts().map((q) => [...q]);
+    const lo = drag > 0 ? p[drag - 1][0] + 1 : 0, hi = drag < p.length - 1 ? p[drag + 1][0] - 1 : 255;
+    const out = (y < -25 || y > 280) && drag > 0 && drag < p.length - 1;
+    if (out) { p.splice(drag, 1); drag = -1; set(p); return; }
+    p[drag] = [Math.round(Math.max(lo, Math.min(hi, x))), Math.round(Math.max(0, Math.min(255, y)))];
+    set(p);
+  };
+  cv.onpointerup = () => { if (drag !== -2) commit("Đường cong " + S.curveCh.toUpperCase()); drag = -1; };
+  cv.ondblclick = (e) => {
+    const [x, y, r] = pos(e), p = pts().map((q) => [...q]); const tol = (14 / r.width) * 255;
+    const i = p.findIndex(([px, py]) => Math.hypot(px - x, py - y) < tol);
+    if (i > 0 && i < p.length - 1) { p.splice(i, 1); set(p); commit("Xoá điểm đường cong"); }
+  };
+  wrap.querySelectorAll(".curve-ch button").forEach((b) => (b.onclick = () => { S.curveCh = b.dataset.c; draw(); }));
+  body.appendChild(wrap); draw();
+}
+
+// ---- HSL: 8 dải màu
+S.hslMode = "hue";
+function hslMixer(body, st, dirty) {
+  const wrap = el("div");
+  wrap.innerHTML = `<div class="seg full hsl-mode"><button data-m="hue">Màu sắc</button><button data-m="sat">Bão hoà</button><button data-m="lum">Độ sáng</button></div><div class="hsl-list"></div>`;
+  const list = wrap.querySelector(".hsl-list");
+  const draw = () => {
+    list.innerHTML = "";
+    wrap.querySelectorAll(".hsl-mode button").forEach((b) => b.classList.toggle("on", b.dataset.m === S.hslMode));
+    BANDS.forEach(([b, label, hue]) => {
+      const k = `${S.hslMode}_${b}`;
+      const track = S.hslMode === "hue" ? `linear-gradient(to right, ${hsv2css((hue - 40 + 360) % 360)}, ${hsv2css(hue)}, ${hsv2css((hue + 40) % 360)})`
+        : S.hslMode === "sat" ? `linear-gradient(to right, #808080, ${hsv2css(hue)})` : `linear-gradient(to right, #111, ${hsv2css(hue, 0.85, 0.75)}, #fff)`;
+      const row = sliderRow(label, st[k], -100, 100, 1, (v) => { st[k] = v; dirty(); scheduleRender(); }, (v) => commit(`${label} (${{ hue: "màu", sat: "bão hoà", lum: "độ sáng" }[S.hslMode]}) ${v}`), track);
+      row.querySelector("label").insertAdjacentHTML("afterbegin", `<i class="dotc" style="background:${hsv2css(hue)}"></i>`);
+      list.appendChild(row);
+    });
+  };
+  wrap.querySelectorAll(".hsl-mode button").forEach((b) => (b.onclick = () => { S.hslMode = b.dataset.m; draw(); }));
+  draw(); body.appendChild(wrap);
+}
+
+// ---- Color Grading: bánh xe màu
+function wheel(z, title, st, dirty, size) {
+  const box = el("div", { className: "wheel" });
+  box.innerHTML = `<div class="wl">${title}</div><div class="wc" style="width:${size}px;height:${size}px"><canvas width="${size * 2}" height="${size * 2}"></canvas><i></i></div>`;
+  const cv = box.querySelector("canvas"), dot = box.querySelector("i"), N = size * 2, R = N / 2;
+  const ctx = cv.getContext("2d"), img = ctx.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = x - R, dy = y - R, d = Math.hypot(dx, dy) / R, o = (y * N + x) * 4;
+    if (d > 1) { img.data[o + 3] = 0; continue; }
+    const h = ((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360, s = d * 0.85;
+    const f = (n) => { const k = (n + h / 60) % 6; return 1 - s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    img.data[o] = f(5) * 205; img.data[o + 1] = f(3) * 205; img.data[o + 2] = f(1) * 205; img.data[o + 3] = d > 0.985 ? (1 - d) * 255 * 60 : 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const place = () => {
+    const h = (st[`cg_${z}_hue`] * Math.PI) / 180, s = st[`cg_${z}_sat`] / 100;
+    dot.style.left = 50 + Math.cos(h) * s * 50 + "%"; dot.style.top = 50 - Math.sin(h) * s * 50 + "%";
+    dot.style.background = s > 0.02 ? hsv2css(st[`cg_${z}_hue`], 0.9, 1) : "#fff";
+  };
+  const wc = box.querySelector(".wc");
+  const setFrom = (e) => {
+    const r = wc.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2;
+    st[`cg_${z}_hue`] = Math.round(((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360);
+    st[`cg_${z}_sat`] = Math.round(Math.min(1, Math.hypot(dx, dy) / (r.width / 2)) * 100);
+    place(); dirty(); scheduleRender();
+  };
+  let on = false;
+  wc.onpointerdown = (e) => { on = true; wc.setPointerCapture(e.pointerId); setFrom(e); };
+  wc.onpointermove = (e) => on && setFrom(e);
+  wc.onpointerup = () => { on = false; commit(`Color grading: ${title.toLowerCase()}`); };
+  wc.ondblclick = () => { st[`cg_${z}_hue`] = 0; st[`cg_${z}_sat`] = 0; place(); dirty(); scheduleRender(0); commit(`Đặt lại ${title.toLowerCase()}`); };
+  place();
+  const lum = sliderRow("Độ sáng", st[`cg_${z}_lum`], -100, 100, 1, (v) => { st[`cg_${z}_lum`] = v; dirty(); scheduleRender(); }, () => commit(`${title}: độ sáng`), "linear-gradient(to right,#111,#888,#fff)");
+  box.appendChild(lum);
+  return box;
+}
+function gradingPanel(body, st, dirty) {
+  const row = el("div", { className: "wheels" });
+  [["shadow", "Bóng tối"], ["mid", "Trung tính"], ["high", "Vùng sáng"]].forEach(([z, t]) => row.appendChild(wheel(z, t, st, dirty, 82)));
+  body.appendChild(row);
+  const g = el("div", { className: "wheels one" }); g.appendChild(wheel("global", "Toàn cục", st, dirty, 120)); body.appendChild(g);
+  body.appendChild(sliderRow("Hoà trộn", st.cg_blend, 0, 100, 1, (v) => { st.cg_blend = v; dirty(); scheduleRender(); }, () => commit("Color grading: hoà trộn"), null, S.defaults.cg_blend));
+  body.appendChild(sliderRow("Cân bằng", st.cg_balance, -100, 100, 1, (v) => { st.cg_balance = v; dirty(); scheduleRender(); }, () => commit("Color grading: cân bằng")));
+}
+const CUSTOM = { curve: curveEditor, hsl: hslMixer, grading: gradingPanel };
+
+// ---- Histogram của ảnh đang hiển thị
+function histogramBox() {
+  const b = el("div", { className: "histo" }, `<canvas width="560" height="180"></canvas>`);
+  S.histCanvas = b.querySelector("canvas"); drawHistogram(); return b;
+}
+function computeHistogram() {
+  const img = $("#imgAfter"); if (!img.naturalWidth) return;
+  const w = 256, h = Math.max(1, Math.round((256 * img.naturalHeight) / img.naturalWidth));
+  const c = computeHistogram.c || (computeHistogram.c = document.createElement("canvas"));
+  c.width = w; c.height = h; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, r = new Array(256).fill(0), g = r.slice(), bl = r.slice(), l = r.slice();
+  for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 8) continue; r[d[i]]++; g[d[i + 1]]++; bl[d[i + 2]]++; l[Math.round(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2])]++; }
+  S.hist = { r, g, b: bl, l }; drawHistogram(); if (S.redrawCurve && document.contains($(".curve canvas"))) S.redrawCurve();
+}
+function drawHistogram() {
+  const cv = S.histCanvas; if (!cv || !document.contains(cv)) return;
+  const ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#121418"; ctx.fillRect(0, 0, W, H);
+  if (!S.hist) return;
+  const mx = Math.max(...["r", "g", "b"].flatMap((k) => S.hist[k].slice(2, 254))) || 1;
+  ctx.globalCompositeOperation = "lighter";
+  [["r", "rgba(255,70,70,.75)"], ["g", "rgba(60,210,110,.75)"], ["b", "rgba(70,130,255,.8)"]].forEach(([k, col]) => {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, H);
+    S.hist[k].forEach((v, i) => ctx.lineTo((i / 255) * W, H - Math.min(1, v / mx) * H * 0.95)); ctx.lineTo(W, H); ctx.fill();
+  });
+  ctx.globalCompositeOperation = "source-over";
+}
+
+function brushSizeCtl() {
+  const c = el("div", { className: "ctl" });
+  c.innerHTML = `<div class="ctl-top"><label>Cỡ cọ</label><output></output></div><input type="range" min="4" max="300" step="1">`;
+  const inp = c.querySelector("input"), out = c.querySelector("output");
+  inp.value = S.brush.size; out.textContent = S.brush.size + " px"; trackPct(inp);
+  inp.oninput = () => { S.brush.size = +inp.value; out.textContent = inp.value + " px"; trackPct(inp); };
+  return c;
+}
+function removeStrokes(pred, lastOnly, label) {
+  const st = settings(); if (!st) return;
+  const list = st.strokes || [];
+  if (lastOnly) {
+    let i = list.length - 1; while (i >= 0 && !pred(list[i])) i--;
+    if (i < 0) return;
+    st.strokes = list.filter((_, j) => j !== i);
+  } else st.strokes = list.filter((x) => !pred(x));
+  commit(label); renderTools(); scheduleRender(0);
+}
+/* ------------------------------------------------------------------ tải mô hình AI */
+const gb = (b) => b ? (b / 1e9 >= 1 ? (b / 1e9).toFixed(1).replace(".", ",") + "GB" : Math.round(b / 1e6) + "MB") : "";
+async function refreshModels() { try { S.models = await (await api("/api/models")).json(); } catch {} return S.models; }
+const modelsHave = (g) => !S.models || !!S.models.groups?.[g]?.installed;
+function downloadModels(group) {
+  // Promise<boolean>: true khi tải xong; nhóm "core" bắt buộc (không ẩn được)
+  return new Promise(async (resolve) => {
+    const info = S.models.groups[group], m = $("#dlModal"), req = group === "core";
+    $("#dlTitle").textContent = req ? "Chuẩn bị lần đầu: tải mô hình AI" : `Tải thêm: ${info.label}`;
+    $("#dlDesc").textContent = req
+      ? `RetouchAI cần tải ${gb(info.missing)} mô hình AI (chỉ một lần). Có thể đóng app giữa chừng, lần sau sẽ tải tiếp.`
+      : `Cần tải ${gb(info.missing)} (chỉ một lần). Bạn vẫn dùng app bình thường trong lúc tải.`;
+    $("#dlHide").hidden = req; $("#dlRetry").hidden = true; $("#dlStatus").textContent = "Đang kết nối…";
+    $("#dlProgress i").style.width = "0"; $("#dlBytes").textContent = ""; $("#dlSpeed").textContent = "";
+    m.hidden = false;
+    let hidden = false;
+    $("#dlHide").onclick = () => { hidden = true; m.hidden = true; resolve(false); };
+    const begin = async () => { $("#dlRetry").hidden = true; await api("/api/models/download", { json: { groups: [group] } }); };
+    $("#dlRetry").onclick = begin;
+    await begin();
+    const poll = async () => {
+      const d = await refreshModels(), j = d.job;
+      if (d.groups[group].installed) {
+        m.hidden = true; toast(req ? "Đã tải xong mô hình AI" : `Đã tải xong: ${info.label}`);
+        S.cfg = await (await api("/api/config")).json(); const im = cur(); if (im) im.upInfo = null; renderTools();
+        if (!hidden) resolve(true);
+        return;
+      }
+      if (j.total) {
+        $("#dlProgress i").style.width = (j.done / j.total) * 100 + "%";
+        $("#dlBytes").textContent = `${gb(j.done) || "0MB"} / ${gb(j.total)}`;
+        $("#dlSpeed").textContent = j.speed ? `${(j.speed / 1e6).toFixed(1)} MB/s · còn ${fmtSec((j.total - j.done) / j.speed)}` : "";
+      }
+      if (j.error && !j.running) {
+        $("#dlStatus").textContent = "Lỗi tải: " + j.error + ". Kiểm tra mạng rồi bấm Thử lại (phần đã tải được giữ lại).";
+        $("#dlRetry").hidden = false;
+      } else if (j.running) $("#dlStatus").textContent = "Đang tải " + (j.file || "");
+      setTimeout(poll, 700);
+    };
+    poll();
+  });
+}
+
+/* ------------------------------------------------------------------ Upscale AI */
+const UP_SCALES = [[0, "Tắt"], [2, "2×"], [4, "4×"]];
+const UP_MODES = [["auto", "Tự động"], ["clean", "Ảnh sạch"], ["real", "Ảnh nén, nhiễu"]];
+const fmtSec = (s) => (s < 60 ? `~${Math.max(5, Math.round(s / 5) * 5)} giây` : `~${Math.round(s / 60)} phút`);
+function renderUpscaleTools(body, st) {
+  const im = cur();
+  if (!im.upInfo) {
+    body.innerHTML = '<p class="hint" style="padding-top:12px">Đang phân tích chất lượng ảnh…</p>';
+    api(`/api/upscale_info/${im.id}`).then((r) => r.json()).then((d) => { im.upInfo = d; if (cur() === im && S.rightTab === "upscale") renderTools(); }).catch(() => {});
+    return;
+  }
+  const info = im.upInfo;
+  const sec = el("div", { className: "section" });
+  sec.innerHTML = `<div class="sec-head"><h4>Upscale AI</h4></div><div class="seg full up-scale"></div><div class="up-stats"></div>`;
+  const seg = sec.querySelector(".up-scale");
+  UP_SCALES.forEach(([v, label]) => {
+    const b = el("button", { className: (+st.upscale || 0) === v ? "on" : "" }); b.textContent = label;
+    b.onclick = () => { st.upscale = v; commit(v ? `Upscale AI ${label}` : "Tắt upscale"); renderTools(); };
+    seg.appendChild(b);
+  });
+  const sc = +st.upscale || 0;
+  const diff = info.diffusion && (st.up_engine || "diffusion") === "diffusion";
+  const eff = sc ? Math.min(sc, diff ? (sc === 4 ? info.dmax4 : info.dmax2) : (sc === 4 ? info.max4 : info.max2)) : 1;
+  const secs = diff ? (sc === 4 ? info.dsec4 : info.dsec2) : info.sec2;
+  const ow = Math.round(im.w * eff), oh = Math.round(im.h * eff);
+  sec.querySelector(".up-stats").innerHTML = `
+    <div class="stat"><span>Ảnh gốc</span><b>${im.w} × ${im.h}</b></div>
+    <div class="stat"><span>Khi xuất</span><b>${sc ? `${ow} × ${oh}` : "giữ nguyên"}</b></div>
+    ${sc ? `<div class="stat sub"><span>Thời gian xử lý</span><b>${fmtSec(secs)}</b></div>` : ""}
+    ${sc && eff < sc - 0.01 ? `<p class="hint">Ảnh quá lớn: giới hạn ở ${eff.toFixed(2)}× để không tràn bộ nhớ.</p>` : ""}`;
+  body.appendChild(sec);
+
+  if (info.diffusion || info.gpu) {
+    const se = el("div", { className: "section" });
+    se.innerHTML = `<div class="sec-head"><h4>Công nghệ</h4></div><div class="up-engines"></div>`;
+    [["diffusion", "Tạo chi tiết AI", "SeedVR2 (diffusion). Dựng lại sợi tóc, lỗ chân lông, mi mắt, vải như ảnh chụp độ phân giải cao. Chất lượng cao nhất, chậm."],
+     ["fast", "Nhanh", "DAT2. Làm nét và khử nén JPG nhanh, nhưng không tạo thêm chi tiết mới."]].forEach(([v, t, d]) => {
+      const noGpu = v === "diffusion" && info.gpu && info.gpu.backend === "cpu";
+      const needDl = v === "diffusion" && !noGpu && !info.diffusion_installed;
+      const b = el("button", { className: "opt" + (diff === (v === "diffusion") ? " on" : "") + (noGpu ? " disabled" : "") });
+      b.innerHTML = `<b></b><span></span>`; b.querySelector("b").textContent = t; b.querySelector("span").textContent = d;
+      if (noGpu) b.querySelector("span").textContent = "Cần card đồ hoạ NVIDIA (khuyên dùng từ 8GB VRAM). Máy này không có nên chỉ dùng được chế độ Nhanh.";
+      if (needDl) { const x = el("span", { className: "btn dl" }); x.textContent = `Tải thêm ${gb(S.models?.groups?.seedvr2?.missing)} để dùng`; b.appendChild(x); }
+      b.onclick = async () => {
+        if (noGpu) return;
+        if (needDl) { if (!(await downloadModels("seedvr2"))) return; im.upInfo = null; }
+        st.up_engine = v; commit(`Upscale: ${t}`); renderTools();
+      };
+      se.querySelector(".up-engines").appendChild(b);
+    });
+    body.appendChild(se);
+  }
+
+  const s4 = el("div", { className: "section" });
+  s4.innerHTML = `<button class="btn primary full" id="upTry">Xem thử vùng đang xem</button>
+    <p class="hint">Upscale chạy khi bấm <b>Xuất ảnh</b> (ở độ phân giải đầy đủ).${diff ? " Xem thử mất khoảng 30–60 giây (nạp mô hình)." : ""}</p>`;
+  s4.querySelector("#upTry").onclick = upPreview;
+  if (diff) return body.appendChild(s4);
+
+  const s2 = el("div", { className: "section" });
+  const det = info.model === "clean" ? "ảnh sạch" : "ảnh nén/nhiễu";
+  s2.innerHTML = `<div class="sec-head"><h4>Loại ảnh</h4></div><div class="seg full up-mode"></div>
+    <p class="hint">Tự động: phát hiện đây là <b>${det}</b>. “Ảnh sạch” cho chi tiết sắc nhất với ảnh máy ảnh/PNG; “Ảnh nén, nhiễu” cho ảnh mạng, điện thoại, ảnh cũ (khử khối JPG, nhiễu).</p>`;
+  const sm = s2.querySelector(".up-mode");
+  UP_MODES.forEach(([v, label]) => {
+    const b = el("button", { className: (st.up_mode || "auto") === v ? "on" : "" }); b.textContent = label;
+    b.onclick = () => { st.up_mode = v; commit(`Loại ảnh: ${label}`); renderTools(); };
+    sm.appendChild(b);
+  });
+  body.appendChild(s2);
+
+  const s3 = el("div", { className: "section" });
+  s3.innerHTML = `<div class="sec-head"><h4>Phục hồi khuôn mặt</h4></div><div class="uf"></div>
+    <p class="hint">AI vẽ lại mắt, mi, môi cho rõ nét khi khuôn mặt trong ảnh nhỏ hoặc mờ, giữ nguyên đường nét và màu da. 0 = tắt.</p>`;
+  s3.querySelector(".uf").appendChild(sliderRow("Mức phục hồi", Math.round((st.up_face ?? 0.7) * 100), 0, 100, 1,
+    (v) => { st.up_face = v / 100; }, (v) => commit(`Phục hồi khuôn mặt ${v}`), null, Math.round(S.defaults.up_face * 100)));
+  body.appendChild(s3);
+  body.appendChild(s4);
+}
+async function upPreview() {
+  const im = cur(), st = settings(); if (!im) return;
+  const stage = $("#stage").getBoundingClientRect();
+  const x = Math.min(1, Math.max(0, (stage.width / 2 - S.tx) / S.scale / im.pw));
+  const y = Math.min(1, Math.max(0, (stage.height / 2 - S.ty) / S.scale / im.ph));
+  const m = $("#upModal"), box = $("#upCmp");
+  m.hidden = false; box.classList.add("loading"); $("#upInfo").textContent = "Đang upscale vùng ở giữa khung nhìn…";
+  $("#upBefore").removeAttribute("src"); $("#upAfter").removeAttribute("src");
+  m.querySelector("[data-close]").onclick = () => (m.hidden = true);
+  try {
+    const d = await (await api("/api/upscale_preview", { json: { id: im.id, settings: { ...st, upscale: +st.upscale || 4 }, x, y } })).json();
+    $("#upBefore").src = d.before; $("#upAfter").src = d.after;
+    await Promise.all([$("#upBefore").decode(), $("#upAfter").decode()]).catch(() => {});
+    $("#upInfo").textContent = `Vùng ${d.src} px → ${d.size} px · ${d.model === "diffusion" ? "SeedVR2 tạo chi tiết" : d.model === "clean" ? "DAT2 ảnh sạch" : "DAT2 ảnh nén/nhiễu"} · ${(d.ms / 1000).toFixed(1)} giây. Kéo trên ảnh để so sánh.`
+      + (im.w > 1600 || im.h > 1600 ? " (Ảnh lớn: xem thử trên ảnh gốc chưa chỉnh.)" : "");
+  } catch (e) { $("#upInfo").textContent = "Lỗi: " + e.message; }
+  box.classList.remove("loading");
+  const setP = (p) => { $("#upAfterWrap").style.clipPath = `inset(0 0 0 ${p}%)`; $("#upLine").style.left = p + "%"; };
+  setP(50);
+  const move = (e) => { const r = box.getBoundingClientRect(); setP(Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100))); };
+  box.onpointerdown = (e) => { box.setPointerCapture(e.pointerId); move(e); box.onpointermove = move; };
+  box.onpointerup = () => (box.onpointermove = null);
+}
+
+function renderRemoveTools(body, st) {
+  const n = (st.strokes || []).filter((x) => x.m === "heal").length;
+  const sec = el("div", { className: "section" });
+  sec.innerHTML = `<div class="sec-head"><h4>Xoá vật thể</h4></div>
+    <p class="hint">Tô lên thứ cần xoá: mụn, nốt ruồi, sợi tóc con, vết bẩn, dây điện, người thừa… Thả chuột là AI tự lấp lại theo vùng xung quanh.</p>
+    <div class="brush-size"></div>
+    <div class="stat"><span>Số vùng đã xoá</span><b>${n}</b></div>
+    <div class="row-btns"><button class="btn" data-a="undo" ${n ? "" : "disabled"}>Bỏ nét cuối</button><button class="btn" data-a="clear" ${n ? "" : "disabled"}>Xoá tất cả</button></div>
+    <p class="hint">Mẹo: tô phủ kín vật cần xoá và lấn ra ngoài một chút. Nốt nhỏ được vá tức thì; vùng lớn dùng AI LaMa, mất khoảng 3 giây.<br>
+    <span class="kbd">[</span> <span class="kbd">]</span> đổi cỡ cọ · giữ <span class="kbd">Space</span> để kéo ảnh · <span class="kbd">⌘</span> + cuộn để zoom.</p>`;
+  sec.querySelector(".brush-size").appendChild(brushSizeCtl());
+  sec.querySelector('[data-a="undo"]').onclick = () => removeStrokes((x) => x.m === "heal", true, "Bỏ vùng xoá cuối");
+  sec.querySelector('[data-a="clear"]').onclick = () => removeStrokes((x) => x.m === "heal", false, "Bỏ tất cả vùng xoá");
+  body.appendChild(sec);
+}
+function syncBrush() {
+  const st = settings();
+  let m = null;
+  if (st && S.rightTab === "remove") m = "heal";
+  else if (st && S.rightTab === "background" && st.bg_mode !== "keep") m = S.brush.bgMode;
+  S.brush.mode = m;
+  $("#stage").classList.toggle("brush", !!m);
+  const c = $("#brushCursor"); c.className = "brush-cursor" + (m ? " " + m : ""); if (!m) c.hidden = true;
+  if (m && S.compare !== "after") setCompare("after");
+}
+const BRUSH_COLORS = { heal: "rgba(255,64,96,1)", keep: "rgba(47,221,139,1)", erase: "rgba(255,90,90,1)" };
+function clearPaint() {
+  const c = $("#paint"); c.getContext("2d").clearRect(0, 0, c.width, c.height);
+}
+
+/* ------------------------------------------------------------------ lịch sử */
+function commit(label) {
+  const im = cur(); if (!im) return;
+  im.hist = im.hist.slice(0, im.hi + 1);
+  im.hist.push({ label, s: clone(im.settings) });
+  if (im.hist.length > 200) im.hist.shift();
+  im.hi = im.hist.length - 1;
+  renderHistory(); updateChrome(); markEdited(im);
+}
+function markEdited(im) {
+  const t = $$("#strip .thumb")[S.images.indexOf(im)];
+  if (t) t.classList.toggle("is-edited", isEdited(im));
+}
+function goHistory(i) {
+  const im = cur(); if (!im || i < 0 || i >= im.hist.length) return;
+  im.hi = i; im.settings = clone(im.hist[i].s);
+  renderTools(); renderHistory(); updateChrome(); markEdited(im); scheduleRender(0);
+}
+function renderHistory() {
+  const box = $("#historyList"); box.innerHTML = "";
+  const im = cur(); if (!im) return;
+  im.hist.forEach((h, i) => {
+    const b = el("button", { className: i === im.hi ? "on" : i > im.hi ? "future" : "" }, "<i></i><span></span>");
+    b.querySelector("span").textContent = h.label;
+    b.onclick = () => goHistory(i);
+    box.prepend(b);
+  });
+}
+
+/* ------------------------------------------------------------------ render */
+let renderTimer = null, renderCtl = null, renderSeq = 0;
+function scheduleRender(delay = 70) {
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(doRender, delay);
+}
+async function doRender() {
+  const im = cur(); if (!im) return;
+  if (renderCtl) renderCtl.abort();
+  renderCtl = new AbortController();
+  const seq = ++renderSeq;
+  const st = clone(im.settings);
+  const firstBg = st.bg_mode !== "keep" && !(im.bgDone || {})[st.bg_model];
+  // việc nhẹ (kéo slider) không hiện chỉ báo, tránh nháy; chỉ hiện khi xử lý lâu
+  const heavy = firstBg || S.healPending;
+  busy(true, firstBg ? "Đang tách nền bằng AI…" : S.healPending ? "AI đang xoá…" : "Đang xử lý", heavy ? 150 : 900);
+  try {
+    const r = await api("/api/render", { json: { id: im.id, settings: st }, signal: renderCtl.signal });
+    const blob = await r.blob();
+    if (seq !== renderSeq) return;
+    if (st.bg_mode !== "keep") (im.bgDone = im.bgDone || {})[st.bg_model] = true;
+    const url = URL.createObjectURL(blob);
+    // Giải mã xong ảnh mới rồi mới đổi -> không có khung hình trống (hết nhấp nháy)
+    const pre = new Image(); pre.src = url;
+    await pre.decode().catch(() => {});
+    if (seq !== renderSeq) { URL.revokeObjectURL(url); return; }
+    const old = im.url;
+    im.url = url; im.thumbUrl = url;
+    if (im.id === S.cur) {
+      $("#imgAfter").src = url;
+      if (!S.painting) clearPaint();
+      requestAnimationFrame(computeHistogram);
+      S.healPending = false;
+    }
+    const t = $$("#strip .thumb img")[S.images.indexOf(im)];
+    if (t) t.src = url;
+    if (old) setTimeout(() => URL.revokeObjectURL(old), 1500);
+    busy(false);
+  } catch (e) {
+    if (e.name !== "AbortError") { busy(false); clearPaint(); S.healPending = false; toast("Lỗi xử lý: " + e.message.slice(0, 140)); }
+  }
+}
+async function renderOther(im) {
+  try {
+    const r = await api("/api/render", { json: { id: im.id, settings: im.settings } });
+    const url = URL.createObjectURL(await r.blob());
+    await new Promise((ok) => { const p = new Image(); p.onload = p.onerror = ok; p.src = url; });
+    const old = im.url; im.url = url; im.thumbUrl = url;
+    if (old) setTimeout(() => URL.revokeObjectURL(old), 1500);
+    const t = $$("#strip .thumb img")[S.images.indexOf(im)];
+    if (t) t.src = url;
+  } catch {}
+}
+
+/* ------------------------------------------------------------------ zoom / pan / so sánh */
+function applyTransform() {
+  $("#frame").style.transform = `translate(${S.tx}px, ${S.ty}px) scale(${S.scale})`;
+  $("#stage").classList.toggle("zoomed", S.zoomMode !== "fit");
+}
+function fitScale() {
+  const im = cur(), st = $("#stage").getBoundingClientRect();
+  return Math.max(0.02, Math.min((Math.max(st.width, 80) - 40) / im.pw, (Math.max(st.height, 80) - 40) / im.ph, 4));
+}
+function setZoom(mode, cx, cy) {
+  const im = cur(); if (!im) return;
+  const st = $("#stage").getBoundingClientRect();
+  if (st.width < 10) return requestAnimationFrame(() => setZoom(mode, cx, cy));
+  const fit = fitScale();
+  if (mode === "fit") { S.scale = Math.min(fit, 4); S.tx = (st.width - im.pw * S.scale) / 2; S.ty = (st.height - im.ph * S.scale) / 2; }
+  else {
+    const ns = typeof mode === "number" ? mode : 1;
+    cx = cx ?? st.width / 2; cy = cy ?? st.height / 2;
+    const px = (cx - S.tx) / S.scale, py = (cy - S.ty) / S.scale;
+    S.scale = ns; S.tx = cx - px * ns; S.ty = cy - py * ns;
+  }
+  S.zoomMode = mode === "fit" ? "fit" : "zoom";
+  $$("#zoomSeg button").forEach((b) => b.classList.toggle("on", (b.dataset.zoom === "fit") === (S.zoomMode === "fit") && (b.dataset.zoom !== "1" || Math.abs(S.scale - 1) < 1e-3)));
+  applyTransform();
+  const z = $("#zoomPct"); if (z) z.textContent = Math.round(S.scale * (im.pw / im.w) * 100) + "%";
+}
+function setCompare(mode) {
+  S.compare = mode;
+  const f = $("#frame");
+  f.classList.toggle("before", mode === "before");
+  f.classList.toggle("split", mode === "split");
+  f.style.setProperty("--split", S.split + "%");
+  $$("#compareSeg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+}
+
+function initCanvas() {
+  const stage = $("#stage");
+  let pan = null, splitDrag = false, stroke = null;
+  const cursorEl = $("#brushCursor");
+  const toImg = (e) => {
+    const r = $("#frame").getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+  };
+  const moveCursor = (e) => {
+    if (!S.brush.mode || S.space) { cursorEl.hidden = true; return; }
+    const r = stage.getBoundingClientRect();
+    const d = S.brush.size * S.scale;
+    Object.assign(cursorEl.style, { left: e.clientX - r.left + "px", top: e.clientY - r.top + "px", width: d + "px", height: d + "px" });
+    cursorEl.hidden = false;
+  };
+  moveCursor.last = null;
+  const paintSeg = (a, b) => {
+    const im = cur(), ctx = $("#paint").getContext("2d");
+    ctx.strokeStyle = ctx.fillStyle = BRUSH_COLORS[stroke.m];
+    ctx.lineWidth = S.brush.size; ctx.lineCap = ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(a[0] * im.pw, a[1] * im.ph); ctx.lineTo(b[0] * im.pw, b[1] * im.ph); ctx.stroke();
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".split-line")) { splitDrag = true; stage.setPointerCapture(e.pointerId); return; }
+    if (S.brush.mode && !S.space && e.button === 0 && cur()) {
+      const im = cur(), p = toImg(e);
+      stroke = { m: S.brush.mode, r: +((S.brush.size / 2) / Math.max(im.pw, im.ph)).toFixed(5), p: [p] };
+      S.painting = true; stage.setPointerCapture(e.pointerId); paintSeg(p, p); return;
+    }
+    if (S.zoomMode === "fit" && !(S.brush.mode && S.space)) return;
+    pan = { x: e.clientX - S.tx, y: e.clientY - S.ty }; stage.classList.add("panning"); stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (splitDrag) {
+      const r = $("#frame").getBoundingClientRect();
+      S.split = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
+      $("#frame").style.setProperty("--split", S.split + "%"); return;
+    }
+    moveCursor(e);
+    if (stroke) {
+      const im = cur(), p = toImg(e), q = stroke.p[stroke.p.length - 1];
+      if (Math.hypot((p[0] - q[0]) * im.pw, (p[1] - q[1]) * im.ph) < Math.max(1.5, S.brush.size * 0.08)) return;
+      paintSeg(q, p); stroke.p.push(p); return;
+    }
+    if (pan) { S.tx = e.clientX - pan.x; S.ty = e.clientY - pan.y; applyTransform(); }
+  });
+  stage.addEventListener("pointerleave", () => { if (!stroke) cursorEl.hidden = true; });
+  const end = () => {
+    if (stroke) {
+      const st = settings(), s2 = stroke; stroke = null; S.painting = false;
+      s2.p = s2.p.map(([x, y]) => [+x.toFixed(5), +y.toFixed(5)]);
+      st.strokes = [...(st.strokes || []), s2];
+      if (s2.m === "heal") S.healPending = true;
+      commit({ heal: "Xoá vật thể", keep: "Cọ giữ lại", erase: "Cọ xoá nền" }[s2.m]);
+      renderTools(); scheduleRender(0);
+    }
+    pan = null; splitDrag = false; stage.classList.remove("panning");
+  };
+  stage.addEventListener("pointerup", end); stage.addEventListener("pointercancel", end);
+  stage.addEventListener("dblclick", (e) => {
+    if (e.target.closest(".split-line") || S.brush.mode) return;
+    const r = stage.getBoundingClientRect();
+    S.zoomMode === "fit" ? setZoom(1, e.clientX - r.left, e.clientY - r.top) : setZoom("fit");
+  });
+  // Cuộn chuột = zoom quanh con trỏ (pinch trên trackpad cũng vậy). Shift + cuộn = kéo ảnh.
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (!cur()) return;
+    const r = stage.getBoundingClientRect();
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    if (e.shiftKey) {
+      if (S.zoomMode !== "fit") { S.tx -= e.deltaX || dy; S.ty -= e.deltaX ? dy : 0; applyTransform(); }
+      return;
+    }
+    const k = e.ctrlKey ? 0.012 : 0.0022;
+    const fit = fitScale();
+    let ns = S.scale * Math.exp(-Math.max(-300, Math.min(300, dy)) * k);
+    ns = Math.min(16 * (cur().w / cur().pw), ns);
+    if (ns <= fit * 1.001) return setZoom("fit");
+    setZoom(ns, e.clientX - r.left, e.clientY - r.top);
+    moveCursor(e);
+  }, { passive: false });
+  window.addEventListener("resize", () => S.zoomMode === "fit" && setZoom("fit"));
+
+  // kéo thả tệp
+  const canvas = $("#canvas");
+  let depth = 0;
+  window.addEventListener("dragenter", (e) => { e.preventDefault(); depth++; canvas.classList.add("drag"); });
+  window.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; canvas.classList.remove("drag"); } });
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => { e.preventDefault(); depth = 0; canvas.classList.remove("drag"); importFiles(e.dataTransfer.files); });
+}
+
+/* ------------------------------------------------------------------ preset */
+function applyPreset(name, s) {
+  const st = settings(); if (!st) return;
+  const touchesBg = Object.keys(s).some((k) => BG_KEYS.includes(k));
+  [...PORTRAIT_KEYS, ...COLOR_KEYS].forEach((k) => (st[k] = S.defaults[k]));
+  if (touchesBg) BG_KEYS.forEach((k) => (st[k] = S.defaults[k]));
+  Object.assign(st, s);
+  commit(`Preset: ${name}`); renderTools(); scheduleRender(0);
+  $$(".preset").forEach((p) => p.classList.toggle("on", p.dataset.name === name));
+}
+function renderPresets() {
+  const g = $("#builtinPresets"); g.innerHTML = "";
+  BUILTIN.forEach((p) => {
+    const b = el("button", { className: "preset" });
+    b.dataset.name = p.name;
+    b.innerHTML = `<span class="sw" style="background:${p.c}">${p.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</span><span class="nm">${p.name}</span>`;
+    b.onclick = () => applyPreset(p.name, p.s);
+    g.appendChild(b);
+  });
+  const u = $("#userPresets"); u.innerHTML = "";
+  if (!S.userPresets.length) u.innerHTML = '<div class="empty-note">Chưa có preset. Chỉnh xong một ảnh rồi bấm “Lưu preset”.</div>';
+  S.userPresets.forEach((p) => {
+    const r = el("div", { className: "preset-row" }, `<span></span><button class="icon-btn" title="Xoá preset">${ICON_X}</button>`);
+    r.querySelector("span").textContent = p.name;
+    r.onclick = (e) => { if (!e.target.closest(".icon-btn")) applyPreset(p.name, p.settings); };
+    r.querySelector(".icon-btn").onclick = async () => { S.userPresets = await (await api(`/api/presets/${encodeURIComponent(p.name)}`, { method: "DELETE" })).json(); renderPresets(); };
+    u.appendChild(r);
+  });
+}
+function prompt2(title, placeholder) {
+  return new Promise((res) => {
+    const m = $("#promptModal"), inp = $("#promptInput");
+    $("#promptTitle").textContent = title; inp.placeholder = placeholder; inp.value = "";
+    m.hidden = false; setTimeout(() => inp.focus(), 30);
+    const done = (v) => { m.hidden = true; $("#promptOk").onclick = null; inp.onkeydown = null; res(v); };
+    $("#promptOk").onclick = () => done(inp.value.trim());
+    inp.onkeydown = (e) => { if (e.key === "Enter") done(inp.value.trim()); if (e.key === "Escape") done(""); };
+    m.querySelector("[data-close]").onclick = () => done("");
+  });
+}
+async function savePreset() {
+  const st = settings(); if (!st) return toast("Hãy mở một ảnh trước");
+  const name = await prompt2("Lưu preset", "Ví dụ: Cưới tông ấm");
+  if (!name) return;
+  const s = {}; [...PORTRAIT_KEYS, ...COLOR_KEYS].forEach((k) => { if (st[k] !== S.defaults[k]) s[k] = st[k]; });
+  if (st.bg_mode !== "keep") BG_KEYS.forEach((k) => (s[k] = st[k]));
+  S.userPresets = await (await api("/api/presets", { json: { name, settings: s } })).json();
+  renderPresets(); toast(`Đã lưu preset “${name}”`);
+}
+
+/* ------------------------------------------------------------------ đồng bộ */
+function syncTargets() {
+  const sel = [...S.sel].filter((id) => id !== S.cur);
+  return sel.length ? sel : S.images.filter((i) => i.id !== S.cur).map((i) => i.id);
+}
+function openSync() {
+  const n = syncTargets().length;
+  $("#syncDesc").textContent = S.sel.size > 1
+    ? `Áp thông số của “${cur().name}” cho ${n} ảnh đã chọn.`
+    : `Áp thông số của “${cur().name}” cho ${n} ảnh còn lại. (Giữ ⌘ và bấm ảnh ở dải dưới để chọn riêng.)`;
+  const box = $("#syncChecks"); box.innerHTML = "";
+  SYNC_GROUPS.forEach((g) => {
+    const l = el("label", { className: "check" }, `<input type="checkbox" value="${g.id}" ${g.id === "bg" ? "" : "checked"}><span>${g.label}</span>`);
+    box.appendChild(l);
+  });
+  $("#syncModal").hidden = false;
+}
+async function doSync() {
+  const groups = $$("#syncChecks input:checked").map((c) => c.value);
+  const keys = SYNC_GROUPS.filter((g) => groups.includes(g.id)).flatMap((g) => g.keys);
+  const src = settings();
+  const targets = syncTargets().map((id) => S.images.find((i) => i.id === id));
+  targets.forEach((im) => {
+    keys.forEach((k) => (im.settings[k] = clone(src[k])));
+    im.hist = im.hist.slice(0, im.hi + 1); im.hist.push({ label: `Đồng bộ từ ${cur().name}`, s: clone(im.settings) }); im.hi = im.hist.length - 1;
+    im.url = null;
+  });
+  $("#syncModal").hidden = true;
+  renderStrip(); toast(`Đã đồng bộ ${targets.length} ảnh`);
+  for (const im of targets) await renderOther(im);
+}
+
+/* ------------------------------------------------------------------ xuất */
+const EX = { scope: "current", format: "jpg" };
+function openExport() {
+  if (!cur()) return;
+  $("#exFolder").value = $("#exFolder").value || S.cfg.default_export;
+  $("#exProgress").hidden = true; $("#exStatus").textContent = ""; $("#exReveal").hidden = true; $("#exGo").disabled = false;
+  $$("#exScope button")[1].disabled = S.sel.size < 2;
+  if (EX.scope === "selected" && S.sel.size < 2) EX.scope = "current";
+  segSet("#exScope", EX.scope); segSet("#exFormat", EX.format);
+  const up = +(settings().upscale || 0);
+  if (up) $("#exStatus").textContent = `Upscale AI ${up}× đang bật cho ảnh này — xuất sẽ lâu hơn (${fmtSec(((i) => i ? ((settings().up_engine || "diffusion") === "diffusion" && i.diffusion ? (up === 4 ? i.dsec4 : i.dsec2) : i.sec2) : 60)(cur().upInfo))} mỗi ảnh).`;
+  $("#exportModal").hidden = false;
+}
+function segSet(sel, v) { $$(sel + " button").forEach((b) => b.classList.toggle("on", b.dataset.v === v)); }
+async function doExport() {
+  const ids = EX.scope === "current" ? [S.cur] : EX.scope === "selected" ? [...S.sel] : S.images.map((i) => i.id);
+  const items = ids.map((id) => ({ id, settings: S.images.find((i) => i.id === id).settings }));
+  const req = { items, format: EX.format, quality: +$("#exQuality").value, long_side: +$("#exSize").value, folder: $("#exFolder").value };
+  $("#exGo").disabled = true; $("#exProgress").hidden = false; $("#exProgress i").style.width = "0";
+  $("#exStatus").textContent = `Đang xuất 0/${items.length}…`;
+  const { job } = await (await api("/api/export", { json: req })).json();
+  const poll = async () => {
+    const j = await (await api(`/api/export/${job}`)).json();
+    const frac = j.stage === "upscale" ? j.pct : 0;
+    $("#exProgress i").style.width = ((j.done + frac) / j.total) * 100 + "%";
+    $("#exStatus").textContent = j.stage === "upscale" && !j.finished
+      ? `Ảnh ${j.done + 1}/${j.total}: đang upscale AI ${Math.round(j.pct * 100)}%…`
+      : `Đang xuất ${j.done}/${j.total}…`;
+    if (!j.finished) return setTimeout(poll, 400);
+    $("#exGo").disabled = false;
+    $("#exStatus").textContent = `Đã xuất ${j.files.length} ảnh vào ${j.folder}` + (j.errors.length ? ` · ${j.errors.length} lỗi` : "");
+    $("#exReveal").hidden = !j.files.length;
+    $("#exReveal").onclick = () => api("/api/reveal", { json: { paths: [j.folder] } });
+  };
+  poll();
+}
+
+/* ------------------------------------------------------------------ khởi động */
+async function init() {
+  const cfg = await (await api("/api/config")).json();
+  S.cfg = cfg; S.defaults = cfg.defaults;
+  try { S.userPresets = await (await api("/api/presets")).json(); } catch {}
+  renderPresets(); renderTools(); updateChrome(); initCanvas();
+  await refreshModels();
+  if (!modelsHave("core")) downloadModels("core");
+
+  $("#importBtn").onclick = importDialog; $("#importBtn2").onclick = importDialog;
+  $("#fileInput").onchange = (e) => { importFiles(e.target.files); e.target.value = ""; };
+  $("#bgFileInput").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f || !settings()) return;
+    const fd = new FormData(); fd.append("file", f);
+    const { id } = await (await api("/api/bg_image", { method: "POST", body: fd })).json();
+    S.bgThumbs[id] = URL.createObjectURL(f);
+    settings().bg_image_id = id; commit("Ảnh nền mới"); renderTools(); scheduleRender(0);
+  };
+  $$("#leftTabs button").forEach((b) => (b.onclick = () => {
+    $$("#leftTabs button").forEach((x) => x.classList.toggle("on", x === b));
+    $$(".left .tab-body").forEach((x) => (x.hidden = x.dataset.body !== b.dataset.tab));
+  }));
+  $$("#rightTabs button").forEach((b) => (b.onclick = () => { S.rightTab = b.dataset.tab; renderTools(); }));
+  $$("#compareSeg button").forEach((b) => (b.onclick = () => setCompare(b.dataset.mode)));
+  $$("#zoomSeg button").forEach((b) => (b.onclick = () => setZoom(b.dataset.zoom === "fit" ? "fit" : cur().w / cur().pw)));
+  $("#undoBtn").onclick = () => goHistory(cur().hi - 1);
+  $("#redoBtn").onclick = () => goHistory(cur().hi + 1);
+  $("#savePresetBtn").onclick = savePreset;
+  $("#selectAllBtn").onclick = () => { S.sel = new Set(S.images.map((i) => i.id)); renderStrip(); updateChrome(); };
+  $("#syncBtn").onclick = openSync; $("#syncApply").onclick = doSync;
+  $("#exportBtn").onclick = openExport; $("#exGo").onclick = doExport;
+  $$("#exScope button").forEach((b) => (b.onclick = () => { EX.scope = b.dataset.v; segSet("#exScope", EX.scope); }));
+  $$("#exFormat button").forEach((b) => (b.onclick = () => { EX.format = b.dataset.v; segSet("#exFormat", EX.format); $("#exQualityRow").hidden = EX.format !== "jpg"; }));
+  $("#exQuality").oninput = (e) => { $("#exQualityVal").textContent = e.target.value; trackPct(e.target); };
+  trackPct($("#exQuality"));
+  $("#exChoose").onclick = async () => {
+    if (!hasNative()) return toast("Nhập đường dẫn thư mục vào ô bên cạnh");
+    const p = await window.pywebview.api.choose_folder(); if (p) $("#exFolder").value = p;
+  };
+  $$(".modal [data-close]").forEach((b) => (b.onclick = () => (b.closest(".modal").hidden = true)));
+  $$(".modal").forEach((m) => m.addEventListener("pointerdown", (e) => { if (e.target === m) m.hidden = true; }));
+
+  // phím tắt
+  let held = null;
+  window.addEventListener("keydown", (e) => {
+    if (e.target.matches("input:not([type=range]), select")) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (cur()) goHistory(cur().hi + (e.shiftKey ? 1 : -1)); }
+    else if (mod && e.key.toLowerCase() === "e") { e.preventDefault(); openExport(); }
+    else if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); importDialog(); }
+    else if (mod && e.key === "0") { e.preventDefault(); setZoom("fit"); }
+    else if (mod && e.key === "1") { e.preventDefault(); if (cur()) setZoom(cur().w / cur().pw); }
+    else if ((e.key === "b" || e.key === "\\") && !e.repeat && cur()) { held = S.compare; setCompare("before"); }
+    else if ((e.key === "[" || e.key === "]") && S.brush.mode) {
+      S.brush.size = Math.max(4, Math.min(300, Math.round(S.brush.size * (e.key === "]" ? 1.15 : 1 / 1.15))));
+      $$(".brush-size input").forEach((i) => { i.value = S.brush.size; i.oninput(); });
+      const c = $("#brushCursor"); const d = S.brush.size * S.scale; c.style.width = c.style.height = d + "px";
+    } else if (e.key === " " && S.brush.mode) { e.preventDefault(); if (!S.space) { S.space = true; $("#stage").classList.add("space"); $("#brushCursor").hidden = true; } }
+    else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      const i = S.images.findIndex((x) => x.id === S.cur) + (e.key === "ArrowRight" ? 1 : -1);
+      if (S.images[i]) { S.sel = new Set([S.images[i].id]); select(S.images[i].id); }
+    } else if (e.key === "Escape") $$(".modal").forEach((m) => (m.hidden = true));
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.key === " " && S.space) { S.space = false; $("#stage").classList.remove("space"); } if ((e.key === "b" || e.key === "\\") && held) { setCompare(held); held = null; } });
+}
+init();

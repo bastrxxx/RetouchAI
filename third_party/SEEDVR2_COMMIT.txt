@@ -1,0 +1,2 @@
+f7362118d67db1045f4374428a0f5c814c7d0b7a
+Nguồn: https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler (Apache 2.0)

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RetouchAI</title>
+<link rel="stylesheet" href="/static/style.css?v=9">
+</head>
+<body>
+<div id="app">
+  <!-- ============ TOP BAR ============ -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="6"/><circle cx="11" cy="10" r="4" fill="none" stroke="#fff" stroke-width="2"/><path d="M4.5 21c1.2-3.6 3.6-5.5 6.5-5.5S16.3 17.4 17.5 21" fill="none" stroke="#fff" stroke-width="2"/><path d="M18.5 3.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" fill="#fff"/></svg>
+      <span>RetouchAI</span>
+    </div>
+    <div class="file-name" id="fileName">Chưa có ảnh</div>
+
+    <div class="top-center">
+      <div class="seg" id="compareSeg">
+        <button data-mode="before" title="Ảnh gốc (giữ phím B)">Gốc</button>
+        <button data-mode="split" title="So sánh chia đôi">
+          <svg viewBox="0 0 24 24"><path d="M12 3v18M4 5h5v14H4zM15 5h5v14h-5z"/></svg>
+        </button>
+        <button data-mode="after" class="on" title="Kết quả">Sau</button>
+      </div>
+      <div class="seg" id="zoomSeg">
+        <button data-zoom="fit" class="on">Vừa khung</button>
+        <button data-zoom="1">100%</button>
+        <span class="zoom-pct" id="zoomPct">–</span>
+      </div>
+    </div>
+
+    <div class="top-right">
+      <span class="badge" id="faceBadge" hidden></span>
+      <button class="icon-btn" id="undoBtn" title="Hoàn tác (⌘Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg></button>
+      <button class="icon-btn" id="redoBtn" title="Làm lại (⇧⌘Z)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/></svg></button>
+      <button class="btn primary" id="exportBtn"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Xuất ảnh</button>
+    </div>
+  </header>
+
+  <!-- ============ LEFT: PRESET / HISTORY ============ -->
+  <aside class="left panel">
+    <div class="tabs" id="leftTabs">
+      <button data-tab="presets" class="on">Preset</button>
+      <button data-tab="history">Lịch sử</button>
+    </div>
+    <div class="tab-body" data-body="presets">
+      <div class="group-title">Đề xuất</div>
+      <div class="preset-grid" id="builtinPresets"></div>
+      <div class="group-title row">Của tôi
+        <button class="link" id="savePresetBtn">+ Lưu preset</button>
+      </div>
+      <div class="preset-list" id="userPresets"><div class="empty-note">Chưa có preset. Chỉnh xong một ảnh rồi bấm “Lưu preset”.</div></div>
+    </div>
+    <div class="tab-body" data-body="history" hidden>
+      <div class="history" id="historyList"></div>
+    </div>
+  </aside>
+
+  <!-- ============ CENTER: CANVAS ============ -->
+  <main class="canvas" id="canvas">
+    <div class="dropzone" id="dropzone">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>
+      <h2>Kéo thả ảnh vào đây</h2>
+      <p>JPG, PNG, TIFF, HEIC và RAW (CR2, NEF, ARW, DNG…)</p>
+      <button class="btn primary" id="importBtn2">Nhập ảnh</button>
+    </div>
+    <div class="stage" id="stage" hidden>
+      <div class="frame" id="frame">
+        <img id="imgAfter" alt="">
+        <img id="imgBefore" alt="">
+        <canvas id="paint"></canvas>
+        <div class="split-line" id="splitLine"><span></span></div>
+        <div class="tag tag-l" id="tagBefore">Gốc</div>
+        <div class="tag tag-r" id="tagAfter">Sau</div>
+      </div>
+    </div>
+    <div class="brush-cursor" id="brushCursor" hidden></div>
+    <div class="busy" id="busy" hidden><i></i><span id="busyText">Đang xử lý</span></div>
+  </main>
+
+  <!-- ============ RIGHT: TOOLS ============ -->
+  <aside class="right panel">
+    <div class="tabs tool-tabs" id="rightTabs">
+      <button data-tab="portrait" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Chân dung</button>
+      <button data-tab="color"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 3a9 9 0 010 18" fill="currentColor" stroke="none" opacity=".35"/></svg>Màu</button>
+      <button data-tab="background"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="11" r="3"/><path d="M6.5 20c1-2.5 3-4 5.5-4s4.5 1.5 5.5 4"/></svg>Nền</button>
+      <button data-tab="upscale"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="10" height="10" rx="1.5"/><path d="M14 3h7v7M21 3l-8 8"/></svg>Nâng cấp</button>
+      <button data-tab="remove"><svg viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L10 18H6v-4z"/><path d="M13 7l4 4M4 21h16"/></svg>Xoá</button>
+    </div>
+    <div class="tool-body" id="toolBody"></div>
+  </aside>
+
+  <!-- ============ BOTTOM: FILMSTRIP ============ -->
+  <footer class="filmstrip">
+    <button class="add-tile" id="importBtn" title="Nhập ảnh"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Nhập</span></button>
+    <div class="strip" id="strip"></div>
+    <div class="strip-actions">
+      <span class="muted" id="countLabel">0 ảnh</span>
+      <button class="btn" id="selectAllBtn">Chọn tất cả</button>
+      <button class="btn accent-outline" id="syncBtn" title="Áp thông số của ảnh hiện tại cho các ảnh đã chọn">
+        <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0113.7-5.7L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 01-13.7 5.7L4 15.5M4 20v-4.5h4.5"/></svg>Đồng bộ</button>
+    </div>
+  </footer>
+</div>
+
+<!-- ============ MODALS ============ -->
+<div class="modal" id="syncModal" hidden>
+  <div class="sheet">
+    <h3>Đồng bộ thông số</h3>
+    <p class="muted" id="syncDesc"></p>
+    <div class="checks" id="syncChecks"></div>
+    <div class="sheet-actions">
+      <button class="btn" data-close>Huỷ</button>
+      <button class="btn primary" id="syncApply">Đồng bộ</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="exportModal" hidden>
+  <div class="sheet">
+    <h3>Xuất ảnh</h3>
+    <label class="field"><span>Phạm vi</span>
+      <div class="seg full" id="exScope">
+        <button data-v="current" class="on">Ảnh hiện tại</button>
+        <button data-v="selected">Đã chọn</button>
+        <button data-v="all">Tất cả</button>
+      </div>
+    </label>
+    <label class="field"><span>Định dạng</span>
+      <div class="seg full" id="exFormat">
+        <button data-v="jpg" class="on">JPG</button>
+        <button data-v="png">PNG</button>
+        <button data-v="tiff">TIFF</button>
+      </div>
+    </label>
+    <label class="field" id="exQualityRow"><span>Chất lượng <b id="exQualityVal">95</b></span>
+      <input type="range" id="exQuality" min="60" max="100" value="95">
+    </label>
+    <label class="field"><span>Kích thước</span>
+      <select id="exSize">
+        <option value="0">Gốc (độ phân giải đầy đủ)</option>
+        <option value="4000">Cạnh dài 4000 px</option>
+        <option value="2048">Cạnh dài 2048 px</option>
+        <option value="1080">Cạnh dài 1080 px (mạng xã hội)</option>
+      </select>
+    </label>
+    <label class="field"><span>Thư mục lưu</span>
+      <div class="folder-row"><input id="exFolder" spellcheck="false"><button class="btn" id="exChoose">Chọn…</button></div>
+    </label>
+    <div class="progress" id="exProgress" hidden><i></i></div>
+    <p class="muted small" id="exStatus"></p>
+    <div class="sheet-actions">
+      <button class="btn" data-close>Đóng</button>
+      <button class="btn" id="exReveal" hidden>Mở thư mục</button>
+      <button class="btn primary" id="exGo">Xuất</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="upModal" hidden>
+  <div class="sheet wide">
+    <h3>Xem thử Upscale AI</h3>
+    <p class="muted small" id="upInfo"></p>
+    <div class="up-cmp" id="upCmp">
+      <img id="upBefore" alt=""><div class="up-after" id="upAfterWrap"><img id="upAfter" alt=""></div>
+      <div class="split-line" id="upLine"><span></span></div>
+      <div class="tag tag-l">Phóng to thường</div><div class="tag tag-r">AI</div>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn" data-close>Đóng</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="dlModal" hidden>
+  <div class="sheet">
+    <h3 id="dlTitle">Tải mô hình AI</h3>
+    <p class="muted" id="dlDesc"></p>
+    <div class="progress" id="dlProgress"><i></i></div>
+    <div class="stat dl-stat"><span id="dlBytes"></span><b id="dlSpeed"></b></div>
+    <p class="muted small" id="dlStatus"></p>
+    <div class="sheet-actions">
+      <button class="btn" id="dlHide" hidden>Ẩn, tải tiếp trong nền</button>
+      <button class="btn primary" id="dlRetry" hidden>Thử lại</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="promptModal" hidden>
+  <div class="sheet narrow">
+    <h3 id="promptTitle">Lưu preset</h3>
+    <input id="promptInput" placeholder="Tên preset" spellcheck="false">
+    <div class="sheet-actions">
+      <button class="btn" data-close>Huỷ</button>
+      <button class="btn primary" id="promptOk">Lưu</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<input type="file" id="fileInput" multiple accept="image/*,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.heic" hidden>
+<input type="file" id="bgFileInput" accept="image/*" hidden>
+<script src="/static/app.js?v=9"></script>
+</body>
+</html>

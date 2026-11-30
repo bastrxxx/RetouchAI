@@ -1,0 +1,21 @@
+# Đóng gói bộ cài Windows trên máy chủ GitHub (không cần máy Windows riêng).
+# Đẩy mã lên GitHub, vào tab Actions -> "Build Windows installer" -> Run workflow; tải file .exe ở mục Artifacts.
+name: Build Windows installer
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build
+        shell: pwsh
+        run: ./windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RetouchAI-Setup
+          path: dist/*.exe

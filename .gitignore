@@ -1,0 +1,13 @@
+.venv/
+models/
+RetouchAI-models/
+samples/
+dist/
+__pycache__/
+*.pyc
+upload.log
+.claude/settings.local.json
+.bootstrap/
+test_out/
+run.sh
+.claude/
