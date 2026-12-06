@@ -53,6 +53,7 @@ class Img:
 
 IMAGES: dict[str, Img] = {}
 BG_IMAGES: dict[str, np.ndarray] = {}
+REF_IMAGES: dict[str, np.ndarray] = {}  # ảnh mẫu để lấy màu (đã thu nhỏ)
 
 
 def _jpeg(arr, q=90):
@@ -141,6 +142,116 @@ async def bg_image(file: UploadFile = File(...)):
     return {"id": k}
 
 
+# ---------------------------------------------------------------- dữ liệu AI theo ảnh (màu tự động, ảnh mẫu, ánh sáng)
+def _extras(im: Img, st: dict) -> dict:
+    """Tính (và cache trên ảnh) các dữ liệu không phụ thuộc độ phân giải: LUT màu tự động, tham số chuyển màu
+    theo ảnh mẫu, bản đồ ánh sáng IC-Light. Dùng chung cho xem trước và xuất ảnh -> kết quả giống nhau."""
+    ex = {}
+    if float(st.get("auto_color") or 0) > 0:
+        from engine import autocolor as AC
+        if AC.auto_available():
+            exp = st.get("auto_expert") or "a"
+            c = im.__dict__.setdefault("auto_luts", {})
+            if exp not in c:
+                c[exp] = AC.auto_lut(im.preview, exp)
+            ex["auto_lut"] = c[exp]
+    rid = st.get("ref_id")
+    if rid and float(st.get("ref_amount") or 0) > 0 and rid in REF_IMAGES:
+        from engine import autocolor as AC
+        meth = st.get("ref_method") or "portrait"
+        c = im.__dict__.setdefault("ref_params", {})
+        if (rid, meth) not in c:
+            c[(rid, meth)] = AC.transfer_fit(im.preview, REF_IMAGES[rid], meth)
+        ex["ref"] = c[(rid, meth)]
+    rk = st.get("relight_key")
+    if rk and float(st.get("relight_amount") or 0) > 0:
+        g = im.__dict__.get("relights", {}).get(rk)
+        if g is not None:
+            ex["relight"] = g
+    return ex
+
+
+@app.post("/api/ref_image")
+async def ref_image(file: UploadFile = File(...)):
+    """Ảnh mẫu để lấy màu: lưu bản thu nhỏ (đủ cho việc khớp màu) + ảnh nhỏ để hiển thị."""
+    import base64
+    a = _load(await file.read(), file.filename)
+    h, w = a.shape[:2]
+    s = min(1.0, 768 / max(h, w))
+    if s < 1:
+        a = np.asarray(Image.fromarray(a).resize((round(w * s), round(h * s)), Image.LANCZOS))
+    k = uuid.uuid4().hex[:10]
+    REF_IMAGES[k] = a
+    t = Image.fromarray(a)
+    t.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)
+    return {"id": k, "thumb": "data:image/jpeg;base64," + base64.b64encode(_jpeg(np.asarray(t), 85)).decode()}
+
+
+@app.get("/api/ai_info")
+def ai_info():
+    """Tính năng AI nào dùng được + danh sách lựa chọn cho giao diện."""
+    from engine import autocolor as AC, relight as RL, restore as RE
+    gpu = _gpu()
+    return {
+        "gpu": gpu,
+        "codeformer": RE.codeformer_available(),
+        "maxim": {k: {"label": v, "ok": RE.maxim_available(k)} for k, v in RE.maxim_tasks().items()},
+        "auto": AC.auto_available(),
+        "experts": AC.auto_experts() if hasattr(AC, "auto_experts") else {"a": "Mặc định"},
+        "methods": AC.transfer_methods(),
+        "relight": RL.available(), "relight_usable": RL.usable(),
+        "relight_presets": {k: v[0] for k, v in RL.presets().items()},
+        "relight_dirs": RL.directions(),
+        "relight_sec": RL.seconds_estimate() if hasattr(RL, "seconds_estimate") else 60,
+    }
+
+
+class RelightReq(BaseModel):
+    id: str
+    preset: str
+    direction: str = "left"
+    seed: int = 12345
+
+
+def _relight_job(jid, im: Img, r: RelightReq):
+    from engine import relight as RL
+    job = JOBS[jid]
+    try:
+        job["stage"] = "alpha"
+        alpha = pipeline.fg_alpha(im.preview)
+        job["stage"] = "relight"
+        g = RL.relight(im.preview, alpha, r.preset, r.direction, seed=r.seed,
+                       progress=lambda v: job.__setitem__("pct", round(float(v), 3)))
+        key = f"{r.preset}|{r.direction}|{r.seed}"
+        im.__dict__.setdefault("relights", {})[key] = g
+        job["key"] = key
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        job["errors"].append(str(e))
+    job["finished"] = True
+
+
+@app.post("/api/relight")
+def relight(r: RelightReq):
+    im = _get(r.id)
+    key = f"{r.preset}|{r.direction}|{r.seed}"
+    jid = uuid.uuid4().hex[:8]
+    JOBS[jid] = {"stage": "", "pct": 0, "errors": [], "finished": False, "key": ""}
+    if key in im.__dict__.get("relights", {}):
+        JOBS[jid].update(finished=True, key=key, pct=1)
+    else:
+        threading.Thread(target=_relight_job, args=(jid, im, r), daemon=True).start()
+    return {"job": jid}
+
+
+@app.get("/api/job/{jid}")
+def job_status(jid: str):
+    if jid not in JOBS:
+        raise HTTPException(404)
+    return JOBS[jid]
+
+
 # ---------------------------------------------------------------- render preview
 class RenderReq(BaseModel):
     id: str
@@ -151,7 +262,7 @@ class RenderReq(BaseModel):
 def render(r: RenderReq):
     im = _get(r.id)
     t = time.time()
-    out = pipeline.render(im.preview, r.settings, BG_IMAGES.get(r.settings.get("bg_image_id")))
+    out = pipeline.render(im.preview, r.settings, BG_IMAGES.get(r.settings.get("bg_image_id")), _extras(im, r.settings))
     hdr = {"X-Render-Ms": str(int((time.time() - t) * 1000))}
     if out.shape[2] == 4:
         b = io.BytesIO()
@@ -188,7 +299,7 @@ def _export_job(jid, req: ExportReq):
             im = _get(it.id)
             full = im.full
             job["stage"] = "render"; job["pct"] = 0
-            out = pipeline.render(full, it.settings, BG_IMAGES.get(it.settings.get("bg_image_id")))
+            out = pipeline.render(full, it.settings, BG_IMAGES.get(it.settings.get("bg_image_id")), _extras(im, it.settings))
             sc = float(it.settings.get("upscale") or 0)
             if sc > 1 and UP.available():
                 job["stage"] = "upscale"
@@ -282,7 +393,7 @@ def upscale_preview(r: UpPreview):
     sc = float(st.get("upscale") or 0) or 4
     src = im.full
     if src is im.preview:  # ảnh nhỏ: xem thử đúng ảnh đã chỉnh
-        out = pipeline.render(im.preview, st, BG_IMAGES.get(st.get("bg_image_id")))[..., :3]
+        out = pipeline.render(im.preview, st, BG_IMAGES.get(st.get("bg_image_id")), _extras(im, st))[..., :3]
     else:  # ảnh lớn: xem thử chất lượng upscale trên ảnh gốc
         out = src
     h, w = out.shape[:2]

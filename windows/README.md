@@ -28,7 +28,7 @@ Mô hình nằm ở `%LOCALAPPDATA%\RetouchAI\models`. Gỡ cài đặt sẽ h�
 winget install JRSoftware.InnoSetup
 powershell -ExecutionPolicy Bypass -File windows\build.ps1
 ```
-Kết quả: `dist\RetouchAI-Setup-1.0.0.exe`.
+Kết quả: `dist\RetouchAI-Setup-1.1.0.exe`.
 
 **Cách 2 – không cần máy Windows:** đẩy thư mục này lên một kho GitHub, vào tab *Actions* → *Build Windows installer*
 → *Run workflow*. Tải file `.exe` ở mục *Artifacts* khi chạy xong (~5 phút).

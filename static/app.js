@@ -42,6 +42,8 @@ const SYNC_GROUPS = [
   { id: "shape", label: "Khuôn mặt", keys: ["slim", "chin", "nose", "eyes"] },
   { id: "color", label: "Màu cơ bản", keys: COLOR_KEYS },
   { id: "bg", label: "Nền", keys: BG_KEYS },
+  { id: "restore", label: "Phục hồi AI", keys: ["mx_tasks", "cf_amount", "cf_fidelity"] },
+  { id: "aicolor", label: "Màu AI & ảnh mẫu", keys: ["auto_color", "auto_expert", "ref_id", "ref_method", "ref_amount", "ref_keep_luma", "ref_skin"] },
   { id: "upscale", label: "Upscale AI", keys: ["upscale", "up_engine", "up_mode", "up_face"] },
 ];
 
@@ -154,7 +156,7 @@ function select(id) {
 }
 
 function isEdited(im) {
-  return Object.keys(S.defaults).some((k) => k !== "texture" && JSON.stringify(im.settings[k]) !== JSON.stringify(S.defaults[k]))
+  return Object.keys(S.defaults).some((k) => !["texture", "relight_preset", "relight_dir"].includes(k) && JSON.stringify(im.settings[k]) !== JSON.stringify(S.defaults[k]))
     || (im.settings.smooth > 0 && im.settings.texture !== S.defaults.texture);
 }
 
@@ -223,8 +225,10 @@ function renderTools() {
   if (S.rightTab === "background") return renderBgTools(body, st);
   if (S.rightTab === "remove") return renderRemoveTools(body, st);
   if (S.rightTab === "upscale") return renderUpscaleTools(body, st);
+  if (S.rightTab === "restore") return renderRestoreTools(body, st);
+  if (S.rightTab === "light") return renderLightTools(body, st);
 
-  if (S.rightTab === "color") body.appendChild(histogramBox());
+  if (S.rightTab === "color") { body.appendChild(histogramBox()); colorAiSections(body, st); }
   for (const sec of TOOLS[S.rightTab]) {
     const box = el("div", { className: "section" });
     box.classList.toggle("closed", !!S.closed[sec.id]);
@@ -707,6 +711,191 @@ async function upPreview() {
   box.onpointerup = () => (box.onpointermove = null);
 }
 
+/* ------------------------------------------------------------------ Tính năng AI: phục hồi, màu AI, ánh sáng */
+async function ensureAi(force) {
+  if (!S.ai || force) { try { S.ai = await (await api("/api/ai_info")).json(); } catch { S.ai = null; } }
+  return S.ai;
+}
+function aiPending(body) {
+  if (S.ai) return false;
+  body.innerHTML = '<p class="hint" style="padding-top:12px">Đang kiểm tra mô hình AI…</p>';
+  ensureAi().then(() => renderTools());
+  return true;
+}
+function dlButton(group, text) {
+  const b = el("button", { className: "btn full" });
+  const miss = S.models?.groups?.[group]?.missing;
+  b.textContent = `${text}${miss ? ` (tải ${gb(miss)})` : ""}`;
+  b.onclick = async () => { if (await downloadModels(group)) { await ensureAi(true); renderTools(); } };
+  return b;
+}
+function section(title, hint) {
+  const s = el("div", { className: "section" });
+  s.innerHTML = `<div class="sec-head"><h4></h4></div><div class="sb"></div>${hint ? '<p class="hint"></p>' : ""}`;
+  s.querySelector("h4").textContent = title;
+  if (hint) s.querySelector(".hint").innerHTML = hint;
+  return [s, s.querySelector(".sb")];
+}
+const pct = (v) => Math.round((v ?? 0) * 100);
+
+function renderRestoreTools(body, st) {
+  if (aiPending(body)) return;
+  const ai = S.ai;
+  // --- CodeFormer
+  const [s1, b1] = section("Phục hồi khuôn mặt (CodeFormer)",
+    "AI vẽ lại mắt, mi, môi, da cho khuôn mặt mờ, vỡ, ảnh cũ hay ảnh chụp điện thoại. <b>Giống người thật</b> cao thì giữ đúng đường nét; thấp thì nét và đẹp hơn nhưng có thể hơi khác. Lần đầu mỗi ảnh mất vài giây.");
+  if (!ai.codeformer) b1.appendChild(dlButton("codeformer", "Tải CodeFormer"));
+  else {
+    b1.appendChild(sliderRow("Mức phục hồi", pct(st.cf_amount), 0, 100, 1, (v) => { st.cf_amount = v / 100; scheduleRender(200); }, (v) => commit(`CodeFormer ${v}`)));
+    b1.appendChild(sliderRow("Giống người thật", pct(st.cf_fidelity ?? 0.6), 0, 100, 1, (v) => { st.cf_fidelity = v / 100; }, (v) => { commit(`Độ giống người thật ${v}`); scheduleRender(0); }, null, 60));
+    if (S.cur && cur().faces === 0) b1.insertAdjacentHTML("beforeend", '<p class="hint">Không tìm thấy khuôn mặt trong ảnh này.</p>');
+  }
+  body.appendChild(s1);
+  // --- MAXIM
+  const [s2, b2] = section("Phục hồi ảnh (MAXIM)",
+    "Bật một hoặc nhiều mục, áp theo thứ tự từ trên xuống, trước mọi chỉnh sửa khác. Xem trước mất khoảng 10–20 giây mỗi mục; khi xuất ảnh lớn mất 1–3 phút mỗi mục. <b>Khử mờ</b> chỉ sửa mờ do rung tay/chuyển động, không sửa ảnh lệch nét." + (S.ai?.gpu?.backend === "cpu" ? " <b>Máy không có GPU: chạy rất chậm.</b>" : ""));
+  const ORDER = ["denoise", "deblur", "dehaze", "enhance", "lowlight", "derain", "raindrop"];
+  const EXP = new Set(["lowlight", "derain", "raindrop", "dehaze"]);
+  const tasks = Object.entries(ai.maxim || {}).sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
+  if (!tasks.some(([, t]) => t.ok)) b2.appendChild(dlButton("maxim", "Tải mô hình MAXIM"));
+  else {
+    const box = el("div", { className: "up-engines" });
+    const on = new Set(st.mx_tasks || []);
+    tasks.filter(([, t]) => t.ok).forEach(([k, t]) => {
+      const b = el("button", { className: "opt" + (on.has(k) ? " on" : "") });
+      b.innerHTML = "<b></b>"; b.querySelector("b").textContent = (on.has(k) ? "✓ " : "") + t.label + (EXP.has(k) ? " · thử nghiệm" : "");
+      b.onclick = () => {
+        on.has(k) ? on.delete(k) : on.add(k);
+        st.mx_tasks = tasks.map(([x]) => x).filter((x) => on.has(x));
+        commit(`${on.has(k) ? "Bật" : "Tắt"} ${t.label}`); renderTools(); scheduleRender(0);
+      };
+      box.appendChild(b);
+    });
+    b2.appendChild(box);
+  }
+  body.appendChild(s2);
+}
+
+function colorAiSections(body, st) {
+  if (!S.ai) { ensureAi().then(() => S.rightTab === "color" && renderTools()); return; }
+  const ai = S.ai;
+  const [s1, b1] = section("Màu tự động AI",
+    "AI (PPR10K, học từ ảnh chân dung do thợ chuyên nghiệp chỉnh) tự cân màu da, sáng tối và tông ảnh. Kéo thanh để chọn mức; các chỉnh tay bên dưới áp tiếp lên kết quả.");
+  if (!ai.auto) b1.appendChild(dlButton("color", "Tải mô hình màu tự động"));
+  else {
+    const ex = Object.entries(ai.experts || {});
+    if (ex.length > 1) {
+      const seg = el("div", { className: "seg full" });
+      ex.forEach(([k, label]) => {
+        const b = el("button", { className: (st.auto_expert || "a") === k ? "on" : "", title: label }); b.textContent = label.split(/ [–(]|,/)[0];
+        b.onclick = () => { st.auto_expert = k; if (!st.auto_color) st.auto_color = 0.65; commit(`Màu tự động: ${label}`); renderTools(); scheduleRender(0); };
+        seg.appendChild(b);
+      });
+      b1.appendChild(seg);
+    }
+    b1.appendChild(sliderRow("Mức áp dụng", pct(st.auto_color), 0, 100, 1, (v) => { st.auto_color = v / 100; scheduleRender(); }, (v) => commit(`Màu tự động ${v}`)));
+  }
+  body.appendChild(s1);
+
+  const [s2, b2] = section("Lấy màu từ ảnh mẫu",
+    "Chọn một ảnh có tông màu bạn thích (ảnh của thợ khác, khung hình phim…). App chép tông màu đó sang ảnh đang sửa. Bật <b>Giữ sáng tối gốc</b> để chỉ lấy màu, không đổi độ sáng.");
+  const th = el("div", { className: "bg-thumb" }); th.textContent = "+ Chọn ảnh mẫu";
+  if (st.ref_id && S.refThumbs?.[st.ref_id]) { th.style.backgroundImage = `url(${S.refThumbs[st.ref_id]})`; th.textContent = ""; }
+  th.onclick = () => $("#refFileInput").click();
+  b2.appendChild(th);
+  if (st.ref_id) {
+    const sel = el("select");
+    Object.entries(ai.methods || {}).forEach(([k, l]) => sel.appendChild(el("option", { value: k, textContent: l, selected: (st.ref_method || "portrait") === k })));
+    sel.onchange = () => { st.ref_method = sel.value; commit("Đổi cách lấy màu"); scheduleRender(0); };
+    const fr = el("div", { className: "field-row" }); fr.appendChild(sel); b2.appendChild(fr);
+    b2.appendChild(sliderRow("Mức áp dụng", pct(st.ref_amount ?? 0.8), 0, 100, 1, (v) => { st.ref_amount = v / 100; scheduleRender(); }, (v) => commit(`Màu ảnh mẫu ${v}`), null, 80));
+    b2.appendChild(sliderRow("Bảo vệ màu da", pct(st.ref_skin ?? 0.5), 0, 100, 1, (v) => { st.ref_skin = v / 100; scheduleRender(); }, (v) => commit(`Bảo vệ màu da ${v}`), null, 50));
+    const lab = el("label", { className: "check" });
+    lab.innerHTML = `<input type="checkbox" ${st.ref_keep_luma ? "checked" : ""}> Giữ sáng tối gốc`;
+    lab.querySelector("input").onchange = (e) => { st.ref_keep_luma = e.target.checked; commit("Giữ sáng tối gốc"); scheduleRender(0); };
+    b2.appendChild(lab);
+    const rm = el("button", { className: "btn full" }); rm.textContent = "Bỏ ảnh mẫu";
+    rm.onclick = () => { st.ref_id = ""; commit("Bỏ ảnh mẫu"); renderTools(); scheduleRender(0); };
+    b2.appendChild(rm);
+  }
+  body.appendChild(s2);
+}
+async function uploadRef(file) {
+  const fd = new FormData(); fd.append("file", file);
+  busy(true, "Đang nạp ảnh mẫu…", 0);
+  try {
+    const d = await (await api("/api/ref_image", { method: "POST", body: fd })).json();
+    (S.refThumbs = S.refThumbs || {})[d.id] = d.thumb;
+    const st = settings(); st.ref_id = d.id; if (!st.ref_amount) st.ref_amount = 0.8;
+    commit("Lấy màu từ ảnh mẫu"); renderTools(); scheduleRender(0);
+  } catch (e) { toast("Không nạp được ảnh mẫu: " + e.message); }
+  busy(false);
+}
+
+function renderLightTools(body, st) {
+  if (aiPending(body)) return;
+  const ai = S.ai, im = cur();
+  const [s0, b0] = section("Ánh sáng AI (IC-Light)",
+    "AI dựng lại ánh sáng chiếu lên người theo bối cảnh và hướng bạn chọn, giữ nguyên khuôn mặt và chi tiết. Sau khi tạo, kéo <b>Mức áp dụng</b> để điều chỉnh tức thì.");
+  if (!ai.relight) { b0.appendChild(dlButton("relight", "Tải mô hình IC-Light")); body.appendChild(s0); return; }
+  if (!ai.relight_usable) {
+    b0.insertAdjacentHTML("beforeend", '<p class="hint">Máy không có card đồ hoạ NVIDIA / Apple: chạy bằng CPU sẽ rất chậm (nhiều phút mỗi lần).</p>');
+  }
+  body.appendChild(s0);
+  const [s1, b1] = section("Bối cảnh ánh sáng");
+  const chips = el("div", { className: "chips two" });
+  const pset = st.relight_preset || Object.keys(ai.relight_presets)[0];
+  Object.entries(ai.relight_presets).forEach(([k, label]) => {
+    const b = el("button", { className: "chip" + (pset === k ? " on" : "") }); b.innerHTML = "<span></span>"; b.querySelector("span").textContent = label;
+    b.onclick = () => { st.relight_preset = k; renderTools(); };
+    chips.appendChild(b);
+  });
+  b1.appendChild(chips);
+  body.appendChild(s1);
+  const [s2, b2] = section("Hướng sáng");
+  const seg = el("div", { className: "seg full" });
+  Object.entries(ai.relight_dirs).forEach(([k, label]) => {
+    const b = el("button", { className: (st.relight_dir || "left") === k ? "on" : "" }); b.textContent = label;
+    b.onclick = () => { st.relight_dir = k; renderTools(); };
+    seg.appendChild(b);
+  });
+  b2.appendChild(seg);
+  const go = el("button", { className: "btn primary full" }); go.textContent = "Tạo ánh sáng";
+  const prog = el("div", { className: "progress", hidden: true }); prog.innerHTML = "<i></i>";
+  const msg = el("p", { className: "hint" }); msg.textContent = `Mỗi lần tạo mất khoảng ${fmtSec(ai.relight_sec || 60)} (lần đầu lâu hơn do nạp mô hình). Bấm lại để có biến thể khác.`;
+  go.onclick = async () => {
+    const seed = st.relight_key && st.relight_key.startsWith(`${pset}|${st.relight_dir || "left"}|`) ? Math.floor(Math.random() * 1e6) : 12345;
+    go.disabled = true; prog.hidden = false; msg.textContent = "Đang tách chủ thể…";
+    try {
+      const { job } = await (await api("/api/relight", { json: { id: im.id, preset: pset, direction: st.relight_dir || "left", seed } })).json();
+      for (;;) {
+        const j = await (await api(`/api/job/${job}`)).json();
+        prog.querySelector("i").style.width = (j.pct || 0) * 100 + "%";
+        if (j.stage === "relight") msg.textContent = `AI đang dựng ánh sáng… ${Math.round((j.pct || 0) * 100)}%`;
+        if (j.finished) {
+          if (j.errors.length) throw new Error(j.errors[0]);
+          st.relight_key = j.key; st.relight_preset = pset; if (!st.relight_amount) st.relight_amount = 1;
+          commit(`Ánh sáng: ${ai.relight_presets[pset]}`); break;
+        }
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    } catch (e) { toast("Lỗi tạo ánh sáng: " + e.message.slice(0, 160)); }
+    if (cur() === im && S.rightTab === "light") renderTools();
+    scheduleRender(0);
+  };
+  b2.appendChild(go); b2.appendChild(prog); b2.appendChild(msg);
+  body.appendChild(s2);
+  if (st.relight_key) {
+    const [s3, b3] = section("Kết quả");
+    b3.appendChild(sliderRow("Mức áp dụng", pct(st.relight_amount ?? 1), 0, 150, 1, (v) => { st.relight_amount = v / 100; scheduleRender(); }, (v) => commit(`Ánh sáng ${v}`), null, 100));
+    b3.appendChild(sliderRow("Ánh sáng lên nền", pct(st.relight_bg), 0, 100, 1, (v) => { st.relight_bg = v / 100; scheduleRender(); }, (v) => commit(`Ánh sáng lên nền ${v}`)));
+    const rm = el("button", { className: "btn full" }); rm.textContent = "Bỏ ánh sáng AI";
+    rm.onclick = () => { st.relight_key = ""; commit("Bỏ ánh sáng AI"); renderTools(); scheduleRender(0); };
+    b3.appendChild(rm);
+    body.appendChild(s3);
+  }
+}
+
 function renderRemoveTools(body, st) {
   const n = (st.strokes || []).filter((x) => x.m === "heal").length;
   const sec = el("div", { className: "section" });
@@ -780,13 +969,17 @@ async function doRender() {
   const st = clone(im.settings);
   const firstBg = st.bg_mode !== "keep" && !(im.bgDone || {})[st.bg_model];
   // việc nhẹ (kéo slider) không hiện chỉ báo, tránh nháy; chỉ hiện khi xử lý lâu
-  const heavy = firstBg || S.healPending;
-  busy(true, firstBg ? "Đang tách nền bằng AI…" : S.healPending ? "AI đang xoá…" : "Đang xử lý", heavy ? 150 : 900);
+  const rk = JSON.stringify([st.mx_tasks, st.cf_amount > 0 && st.cf_fidelity, st.auto_color > 0 && st.auto_expert, st.ref_id, st.ref_method]);
+  im.aiKeys = im.aiKeys || new Set();
+  const aiNew = rk !== JSON.stringify([(st.mx_tasks || []).length ? null : st.mx_tasks, false, false, st.ref_id || "", st.ref_method]) && !im.aiKeys.has(rk);
+  const heavy = firstBg || S.healPending || aiNew;
+  busy(true, firstBg ? "Đang tách nền bằng AI…" : S.healPending ? "AI đang xoá…" : aiNew ? "AI đang xử lý ảnh…" : "Đang xử lý", heavy ? 150 : 900);
   try {
     const r = await api("/api/render", { json: { id: im.id, settings: st }, signal: renderCtl.signal });
     const blob = await r.blob();
     if (seq !== renderSeq) return;
     if (st.bg_mode !== "keep") (im.bgDone = im.bgDone || {})[st.bg_model] = true;
+    im.aiKeys.add(rk);
     const url = URL.createObjectURL(blob);
     // Giải mã xong ảnh mới rồi mới đổi -> không có khung hình trống (hết nhấp nháy)
     const pre = new Image(); pre.src = url;
@@ -1085,6 +1278,7 @@ async function init() {
     S.bgThumbs[id] = URL.createObjectURL(f);
     settings().bg_image_id = id; commit("Ảnh nền mới"); renderTools(); scheduleRender(0);
   };
+  $("#refFileInput").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f && settings()) uploadRef(f); };
   $$("#leftTabs button").forEach((b) => (b.onclick = () => {
     $$("#leftTabs button").forEach((x) => x.classList.toggle("on", x === b));
     $$(".left .tab-body").forEach((x) => (x.hidden = x.dataset.body !== b.dataset.tab));

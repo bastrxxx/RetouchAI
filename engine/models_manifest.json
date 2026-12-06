@@ -55,6 +55,132 @@
    "size": 6783018808,
    "sha256": "2fd0e03a3dad24e07086750360727ca437de4ecd456f769856e960ae93e2b304",
    "group": "seedvr2"
+  },
+  {
+   "path": "color/ailut_ppr10k_a.safetensors",
+   "size": 23564808,
+   "sha256": "8cffbb5d523f14c6678980e7915fb3242d30d4100ccd70fef8d7e1d5d67b36e1",
+   "group": "color"
+  },
+  {
+   "path": "color/ia3dlut_fivek.safetensors",
+   "size": 1189040,
+   "sha256": "3382d118bbfc030031bf30c83ce449f3f3f010606e1547dc315b98321849f775",
+   "group": "color"
+  },
+  {
+   "path": "restore/codeformer.pth",
+   "size": 376637898,
+   "sha256": "1009e537e0c2a07d4cabce6355f53cb66767cd4b4297ec7a4a64ca4b8a5684b7",
+   "group": "codeformer"
+  },
+  {
+   "path": "restore/maxim_deblur.safetensors",
+   "size": 89254204,
+   "sha256": "cb327cbcb5533b073f4386b10132530103a78d4b85534435535fcc3001a066e1",
+   "group": "maxim"
+  },
+  {
+   "path": "restore/maxim_denoise.safetensors",
+   "size": 89254204,
+   "sha256": "9968c91557273b61db6055b7900737a77fad2743fcbdc607a60b7dca7741a4bc",
+   "group": "maxim"
+  },
+  {
+   "path": "restore/maxim_lowlight.safetensors",
+   "size": 56962968,
+   "sha256": "53f6b39fec4070e424b5dec148233642dfaf3eb0d8ac5727e9a66c3803ceb32e",
+   "group": "maxim"
+  },
+  {
+   "path": "restore/maxim_dehaze.safetensors",
+   "size": 56962976,
+   "sha256": "c0fe59446cdcfba9c6c5b7b5c70309c91b67f953bd8ea14fe41b108be533c076",
+   "group": "maxim"
+  },
+  {
+   "path": "restore/maxim_derain.safetensors",
+   "size": 56962968,
+   "sha256": "95fc1991614f376183cffbb9f0773784fa2d43a3e8eb5ba45f441902920d472b",
+   "group": "maxim"
+  },
+  {
+   "path": "restore/maxim_raindrop.safetensors",
+   "size": 56962976,
+   "sha256": "e89271737174f88a1b4db1e395fa02d4d77ca801ae91bfc226fa8f91adbaf22f",
+   "group": "maxim"
+  },
+  {
+   "path": "restore/maxim_enhance.safetensors",
+   "size": 56962968,
+   "sha256": "b9daaa1b946e72d05a9ed26152483c7603f8b12f27fb378e78e8144ec71d70d8",
+   "group": "maxim"
+  },
+  {
+   "path": "relight/scheduler/scheduler_config.json",
+   "size": 305,
+   "sha256": "8a31b3e046c5a2652c85f48b81edfd7710d99b95f53226beef7ea47c1dd9c7f3",
+   "group": "relight"
+  },
+  {
+   "path": "relight/text_encoder/config.json",
+   "size": 560,
+   "sha256": "5f0da673a5ddb4dcd74f304aa76da744c8b3d9dbada5bc5adfa711e7b4d80ddb",
+   "group": "relight"
+  },
+  {
+   "path": "relight/text_encoder/model.safetensors",
+   "size": 246144152,
+   "sha256": "9706025d0e3053a3cdcc7e6cfa495c5ad951267a29ad08644aadb684ae217e7e",
+   "group": "relight"
+  },
+  {
+   "path": "relight/tokenizer/merges.txt",
+   "size": 524619,
+   "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+   "group": "relight"
+  },
+  {
+   "path": "relight/tokenizer/special_tokens_map.json",
+   "size": 586,
+   "sha256": "6a757fc443f84ad1def3b893aac3858178f2a1513e3cf97b35ff131b5d88edd5",
+   "group": "relight"
+  },
+  {
+   "path": "relight/tokenizer/tokenizer_config.json",
+   "size": 704,
+   "sha256": "7eb36a76a02551ce8583dbee08d062e672997a5fe1db82ebc642d88c7e79cc96",
+   "group": "relight"
+  },
+  {
+   "path": "relight/tokenizer/vocab.json",
+   "size": 1059962,
+   "sha256": "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+   "group": "relight"
+  },
+  {
+   "path": "relight/unet/config.json",
+   "size": 1783,
+   "sha256": "8380fc99abac5b29b9c8a59491bd44ef7739de497ad5781bc440803b60559e36",
+   "group": "relight"
+  },
+  {
+   "path": "relight/unet/diffusion_pytorch_model.safetensors",
+   "size": 1719148344,
+   "sha256": "aed65fe124220f5546f2ecfed5d5918969c59c93cc2d0a08fc7ac0dbe9674381",
+   "group": "relight"
+  },
+  {
+   "path": "relight/vae/config.json",
+   "size": 606,
+   "sha256": "21b149c56cc3fd87620e9b97449ac0199af0001294afe563beb09ada7b6bf72b",
+   "group": "relight"
+  },
+  {
+   "path": "relight/vae/diffusion_pytorch_model.safetensors",
+   "size": 167335342,
+   "sha256": "3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a",
+   "group": "relight"
   }
  ]
 }

@@ -4,7 +4,7 @@
 ; Biên dịch: chạy windows\build.ps1 (tự tải uv.exe và gói tiếng Việt rồi gọi ISCC).
 
 #define AppName "RetouchAI"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define Src ".."
 
 [Setup]
@@ -46,7 +46,7 @@ Source: "{#Src}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Src}\RetouchAI.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Src}\engine\*"; DestDir: "{app}\engine"; Excludes: "__pycache__\*,*.pyc"; Flags: ignoreversion recursesubdirs
 Source: "{#Src}\static\*"; DestDir: "{app}\static"; Flags: ignoreversion recursesubdirs
-Source: "{#Src}\third_party\seedvr2\*"; DestDir: "{app}\third_party\seedvr2"; Excludes: ".git\*,__pycache__\*,*.pyc,example_workflows\*,docs\*"; Flags: ignoreversion recursesubdirs
+Source: "{#Src}\third_party\*"; DestDir: "{app}\third_party"; Excludes: ".git\*,__pycache__\*,*.pyc,example_workflows\*,docs\*,build_models.py"; Flags: ignoreversion recursesubdirs
 Source: "{#Src}\windows\setup_env.ps1"; DestDir: "{app}\windows"; Flags: ignoreversion
 Source: "{#Src}\windows\requirements-win.txt"; DestDir: "{app}\windows"; Flags: ignoreversion
 Source: "{#Src}\windows\tools\uv.exe"; DestDir: "{app}\tools"; Flags: ignoreversion

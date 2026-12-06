@@ -11,3 +11,4 @@ upload.log
 test_out/
 run.sh
 .claude/
+upload*.log

@@ -24,6 +24,10 @@ GROUPS = {
     "core": "Mô hình cơ bản (tách nền, khuôn mặt, cọ xoá, upscale nhanh)",
     "hr": "Tách nền HR 2048 (siêu nét)",
     "seedvr2": "Upscale tạo chi tiết AI (SeedVR2)",
+    "codeformer": "Phục hồi khuôn mặt (CodeFormer)",
+    "maxim": "Phục hồi ảnh (MAXIM: khử mờ, nhiễu, sương, tăng sáng)",
+    "color": "Màu tự động AI (PPR10K)",
+    "relight": "Ánh sáng AI (IC-Light)",
 }
 CHUNK = 1 << 20
 
