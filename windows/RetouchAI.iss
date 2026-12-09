@@ -4,7 +4,7 @@
 ; Biên dịch: chạy windows\build.ps1 (tự tải uv.exe và gói tiếng Việt rồi gọi ISCC).
 
 #define AppName "RetouchAI"
-#define AppVersion "1.1.1"
+#define AppVersion "1.1.2"
 #define Src ".."
 
 [Setup]
@@ -67,17 +67,59 @@ Type: filesandordirs; Name: "{app}\engine\__pycache__"
 Type: files; Name: "{app}\setup_env.log"
 
 [Code]
+var
+  EnvPct: Integer;
+
+// Đọc các dòng "##P <phần trăm> <giai đoạn> <chi tiết>" do setup_env.ps1 in ra -> cập nhật thanh tiến độ của bộ cài
+procedure OnSetupLog(const S: String; const Error, FirstLine: Boolean);
+var
+  L, Stage, Detail, Txt: String;
+  P: Integer;
+begin
+  L := Trim(S);
+  if Copy(L, 1, 4) <> '##P ' then Exit;
+  Delete(L, 1, 4);
+  P := Pos(' ', L);
+  if P = 0 then Exit;
+  EnvPct := StrToIntDef(Copy(L, 1, P - 1), EnvPct);
+  Delete(L, 1, P);
+  P := Pos(' ', L);
+  if P = 0 then begin Stage := L; Detail := ''; end
+  else begin Stage := Copy(L, 1, P - 1); Detail := Trim(Copy(L, P + 1, Length(L))); end;
+  if Stage = 'python' then Txt := 'Đang tải Python 3.12…'
+  else if Stage = 'venv' then Txt := 'Đang tạo môi trường Python…'
+  else if Stage = 'resolve' then Txt := 'Đang chọn bộ thư viện phù hợp với máy (' + Detail + ')…'
+  else if Stage = 'deps' then Txt := 'Đang tải thư viện AI…'
+  else if Stage = 'dl' then Txt := 'Đang tải ' + Detail + '…'
+  else if Stage = 'install' then Txt := 'Đang cài thư viện…'
+  else if Stage = 'installed' then Txt := 'Đã cài thư viện, đang dọn dẹp…'
+  else if Stage = 'check' then Txt := 'Đang kiểm tra…'
+  else if Stage = 'done' then Txt := 'Hoàn tất.'
+  else Txt := '';
+  if Txt <> '' then
+  begin
+    WizardForm.StatusLabel.Caption := 'Đang cài thư viện AI (5–15 phút, tuỳ tốc độ mạng)';
+    WizardForm.FilenameLabel.Caption := Txt;
+  end;
+  WizardForm.ProgressGauge.Position := WizardForm.ProgressGauge.Min +
+    (WizardForm.ProgressGauge.Max - WizardForm.ProgressGauge.Min) * EnvPct div 100;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
-    WizardForm.StatusLabel.Caption := 'Đang tải Python và thư viện AI (xem cửa sổ dòng lệnh, 5–15 phút)…';
-    if not Exec('powershell.exe',
-        '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\windows\setup_env.ps1') +
-        '" -AppDir "' + ExpandConstant('{app}') + '"',
-        ExpandConstant('{app}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    EnvPct := 0;
+    WizardForm.StatusLabel.Caption := 'Đang cài thư viện AI (5–15 phút, tuỳ tốc độ mạng)';
+    WizardForm.FilenameLabel.Caption := 'Đang chuẩn bị…';
+    WizardForm.ProgressGauge.Position := WizardForm.ProgressGauge.Min;
+    // Chạy ẩn (không mở cửa sổ PowerShell); tiến độ hiện trên thanh của bộ cài
+    if not ExecAndLogOutput('powershell.exe',
+        '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\windows\setup_env.ps1') +
+        '" -AppDir "' + ExpandConstant('{app}') + '" -Quiet',
+        ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code, @OnSetupLog) or (Code <> 0) then
       MsgBox('Chưa cài xong thư viện (thường do mất mạng).' + #13#10 +
              'Hãy kiểm tra Internet rồi mở "Sửa lỗi cài đặt RetouchAI" trong menu Start để chạy lại.' + #13#10 +
              'Nhật ký: ' + ExpandConstant('{app}\setup_env.log'), mbError, MB_OK);
