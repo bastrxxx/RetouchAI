@@ -1,10 +1,11 @@
-# Đóng gói bộ cài Windows trên máy chủ GitHub (không cần máy Windows riêng).
-# Đẩy mã lên GitHub, vào tab Actions -> "Build Windows installer" -> Run workflow; tải file .exe ở mục Artifacts.
+# Đóng gói bộ cài Windows trên máy chủ GitHub (không cần máy Windows riêng), rồi cài thử luôn trên máy đó.
+# Đẩy nhãn v* (hoặc nhánh test-win) lên GitHub; tải file .exe ở mục Artifacts.
 name: Build Windows installer
 on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+    branches: ["test-win"]
 jobs:
   build:
     runs-on: windows-2025
@@ -19,3 +20,40 @@ jobs:
         with:
           name: RetouchAI-Setup
           path: dist/*.exe
+
+  # Cài thử như người dùng: chạy bộ cài im lặng, kiểm tra thư viện và khởi động máy chủ của app
+  test-install:
+    needs: build
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RetouchAI-Setup
+          path: setup
+      - name: Run installer (silent)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem setup\*.exe | Select-Object -First 1
+          $p = Start-Process $exe.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          "installer exit code: $($p.ExitCode)"
+      - name: Show logs
+        if: always()
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
+          Get-Content "$app\setup_env.log" -ErrorAction SilentlyContinue
+          Get-ChildItem $app -ErrorAction SilentlyContinue
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
+          Set-Location $app
+          & .venv\Scripts\python.exe -c "import server, engine.restore, engine.autocolor, engine.relight; print('server import OK')"
+          if ($LASTEXITCODE) { throw "import failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: install-logs
+          path: |
+            install.log
+            ~/AppData/Local/Programs/RetouchAI/setup_env.log
