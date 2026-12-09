@@ -50,10 +50,27 @@ jobs:
           Set-Location $app
           & .venv\Scripts\python.exe -c "import server, engine.restore, engine.autocolor, engine.relight; print('server import OK')"
           if ($LASTEXITCODE) { throw "import failed" }
+      # Máy chủ GitHub không có GPU: kiểm tra riêng việc tải được bộ thư viện bản CUDA (máy người dùng có NVIDIA)
+      - name: Resolve CUDA builds (cu126, cu132)
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
+          foreach ($b in "cu126", "cu132") {
+            Remove-Item -Recurse -Force "$app\.venv"
+            $env:RETOUCHAI_TORCH_BACKENDS = $b
+            powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\setup_env.ps1" -AppDir $app
+            if ($LASTEXITCODE) { Get-Content "$app\setup_env.log" -Tail 60; throw "setup failed for $b" }
+            Get-Content "$app\setup_env.log" | Select-String "torch|CUDA"
+          }
+      - name: Collect logs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory logs -Force | Out-Null
+          Copy-Item install.log logs -ErrorAction SilentlyContinue
+          Copy-Item "$env:LOCALAPPDATA\Programs\RetouchAI\setup_env.log" logs -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: install-logs
-          path: |
-            install.log
-            ~/AppData/Local/Programs/RetouchAI/setup_env.log
+          path: logs

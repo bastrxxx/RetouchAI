@@ -1,7 +1,8 @@
 # Thư viện cho bản Windows (Python 3.12, 64-bit). torch/torchvision được uv chọn bản CUDA
 # (máy có card NVIDIA) hoặc bản CPU tự động nhờ --torch-backend auto.
-torch==2.15.0
-torchvision==0.29.2
+# Không ghim cứng: mỗi kho CUDA có phiên bản khác nhau (vd torchvision 0.29.2 chỉ có bản CPU)
+torch>=2.8,<2.16
+torchvision>=0.23,<0.31
 fastapi==0.165.0
 uvicorn==0.54.0
 pydantic==2.14.4
