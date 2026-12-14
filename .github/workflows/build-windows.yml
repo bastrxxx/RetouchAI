@@ -6,6 +6,8 @@ on:
   push:
     tags: ["v*"]
     branches: ["test-win"]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-2025
@@ -84,3 +86,24 @@ jobs:
         with:
           name: install-logs
           path: logs
+
+  # Đăng bộ cài lên Releases (khi đẩy nhãn v*) -> link tải cố định, không cần đăng nhập:
+  # https://github.com/bastrxxx/RetouchAI/releases/latest/download/RetouchAI-Setup.exe
+  release:
+    needs: test-install
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RetouchAI-Setup
+          path: setup
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f=$(ls setup/*.exe | head -1)
+          cp "$f" setup/RetouchAI-Setup.exe
+          gh release create "$GITHUB_REF_NAME" setup/RetouchAI-Setup.exe "$f" \
+            --repo "$GITHUB_REPOSITORY" --title "RetouchAI $GITHUB_REF_NAME" \
+            --notes "Tải RetouchAI-Setup.exe, chạy và làm theo hướng dẫn. Bộ cài tự tải Python, thư viện và mô hình AI (cần Internet)." --latest
