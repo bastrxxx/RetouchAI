@@ -78,12 +78,26 @@ def main():
         cases.append(("CodeFormer", "/api/render", {"id": iid, "settings": {"cf_amount": 1.0}}))
     if "maxim" in groups:
         cases.append(("MAXIM khử nhiễu", "/api/render", {"id": iid, "settings": {"mx_tasks": ["denoise"]}}))
-    if "relight" in groups:
-        st, b = post("/api/relight", {"id": iid, "preset": "golden_hour", "direction": "left", "seed": 1})
-        jid = json.loads(b).get("job") or json.loads(b).get("id")
-        print("relight job", st, b[:200], flush=True)
-
     bad = 0
+    if "relight" in groups:  # Ánh sáng AI: tạo bản đồ ánh sáng (job nền) rồi áp vào ảnh
+        t = time.time()
+        st, b = post("/api/relight", {"id": iid, "preset": "golden_hour", "direction": "left", "seed": 1})
+        d = json.loads(b) if st == 200 else {}
+        jid = d.get("job") or d.get("jid") or d.get("id")
+        job = {}
+        while jid and time.time() - t < 2400:
+            with urllib.request.urlopen(f"{base}/api/job/{jid}") as r:
+                job = json.loads(r.read())
+            if job.get("finished"):
+                break
+            time.sleep(5)
+        ok = st == 200 and job.get("finished") and not job.get("errors") and job.get("key")
+        print(f"{'OK ' if ok else 'LỖI'} ánh sáng AI (tạo): {time.time() - t:.0f}s {b[:200] if st != 200 else job}", flush=True)
+        bad += not ok
+        if ok:
+            cases.append(("ánh sáng AI (áp)", "/api/render", {"id": iid, "settings": {
+                "relight_key": job["key"], "relight_preset": "golden_hour", "relight_amount": 1.0}}))
+
     for name, path, body in cases:
         t = time.time()
         st, b = post(path, body)

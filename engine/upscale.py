@@ -107,7 +107,7 @@ def _run_tiles(rgb: np.ndarray, which: str, scale: float, progress=None) -> np.n
         for x0 in xs:
             t = x[y:y + TILE, x0:x0 + TILE]
             inp = torch.from_numpy(np.ascontiguousarray(t.transpose(2, 0, 1)))[None].to(dev, dt)
-            with _lock, torch.inference_mode():
+            with _lock, torch.no_grad():
                 out = net(inp)
             o = out[0].float().clamp_(0, 1).permute(1, 2, 0).cpu().numpy()
             if o.shape[0] != ts:
@@ -167,7 +167,7 @@ def restore_faces(img: np.ndarray, faces5: list, amount: float, progress=None) -
         crop = cv2.warpAffine(img, M, (512, 512), flags=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC,
                               borderMode=cv2.BORDER_REFLECT_101)
         t = torch.from_numpy(np.ascontiguousarray(crop.transpose(2, 0, 1)))[None].to(dev, dt) * 2 - 1
-        with _lock, torch.inference_mode():
+        with _lock, torch.no_grad():
             r = net(t)
         r = r[0] if isinstance(r, (tuple, list)) else r
         r = ((r[0].float().clamp(-1, 1) + 1) / 2).permute(1, 2, 0).cpu().numpy()

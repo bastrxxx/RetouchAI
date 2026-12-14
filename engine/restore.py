@@ -103,7 +103,7 @@ def _cf_run(crop: np.ndarray, w: float) -> np.ndarray:
     import torch
     net, dev, dt = _load_codeformer()
     t = torch.from_numpy(np.ascontiguousarray(crop.transpose(2, 0, 1)))[None].to(dev, dt) * 2 - 1
-    with _gpu_lock, torch.inference_mode():
+    with _gpu_lock, torch.no_grad():
         out = net(t, w=float(w), adain=True)[0]
         if dt != torch.float32 and not torch.isfinite(out).all():  # an toàn: lỗi số học fp16 -> chạy lại fp32
             net.float()
@@ -302,7 +302,7 @@ def maxim(rgb_u8: np.ndarray, task: str, progress=None) -> np.ndarray:
         for x0 in xs:
             tile = x[y0:y0 + th, x0:x0 + tw]
             inp = torch.from_numpy(np.ascontiguousarray(tile))[None].to(dev, dt)
-            with _gpu_lock, torch.inference_mode():
+            with _gpu_lock, torch.no_grad():
                 o = net(inp)
                 if dt != torch.float32 and not torch.isfinite(o).all():
                     net.float()

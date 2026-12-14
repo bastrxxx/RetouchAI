@@ -303,7 +303,7 @@ def _run_iclight(rgb_u8, alpha, prompt, direction, seed, steps, cfg=2.0, lowres=
             except Exception:
                 pass
 
-    with torch.inference_mode():
+    with torch.no_grad():
         gen = torch.Generator("cpu").manual_seed(int(seed))
         cond, uncond = _encode_pair(P, prompt + ", " + A_PROMPT, N_PROMPT)
         fg1 = prep(W1, H1)
