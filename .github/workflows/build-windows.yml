@@ -60,11 +60,18 @@ jobs:
         timeout-minutes: 15
         shell: pwsh
         run: |
+          $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
+          # Giả lập .venv cũ do bản trước tạo (Python khác) + đường dẫn rất dài trong site-packages
+          (Get-Content "$app\.venv\pyvenv.cfg") -replace '^home\s*=.*', 'home = C:\old\cpython-3.12-windows-x86_64-none' | Set-Content "$app\.venv\pyvenv.cfg"
+          $deep = "\\?\$app\.venv\Lib\site-packages\" + ((1..12 | ForEach-Object { "very_long_directory_name_$_" }) -join "\")
+          [IO.Directory]::CreateDirectory($deep) | Out-Null
+          [IO.File]::WriteAllText("$deep\x.txt", "x")
           $exe = Get-ChildItem setup\*.exe | Select-Object -First 1
           $p = Start-Process $exe.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install2.log' -Wait -PassThru
-          $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
           Get-Content "$app\setup_env.log"
           if (-not (Select-String -Path "$app\setup_env.log" -Pattern "Xong\." -Quiet)) { throw "re-install failed" }
+          if (-not (Select-String -Path "$app\setup_env.log" -Pattern "Tạo môi trường" -Quiet)) { throw "venv was not recreated" }
+          if (Get-ChildItem $app -Directory -Filter ".venv-old-*") { Write-Warning "leftover .venv-old-*" }
       # Máy chủ GitHub không có GPU: kiểm tra riêng việc tải được bộ thư viện bản CUDA (máy người dùng có NVIDIA)
       - name: Resolve CUDA builds (cu126, cu132)
         timeout-minutes: 40

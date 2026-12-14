@@ -126,14 +126,28 @@ if (-not $venvOk) {
     Step "Tải Python $PyVer"
     if (-not (Get-Python)) { Fail "Không tải được Python $PyVer (kiểm tra Internet, tường lửa hoặc phần mềm diệt virus)" }
     # Dọn môi trường và Python cũ do uv quản lý (có junction) từ các bản trước
-    if (Test-Path $venv) { Remove-Item -Recurse -Force $venv -ErrorAction SilentlyContinue }
+    if (Test-Path $venv) {
+        # Tắt app/tiến trình đang chạy từ môi trường cũ (khoá tệp)
+        Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($venv, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object {
+            Log "Tắt tiến trình đang dùng môi trường cũ: $($_.ProcessName) ($($_.Id))"
+            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+        }
+        Start-Sleep 1
+        # Xoá bằng uv/cmd (Remove-Item của PowerShell 5.1 lỗi với đường dẫn dài trong site-packages)
+        cmd /c "rd /s /q `"\\?\$venv`"" 2>$null
+        if (Test-Path $venv) {
+            $aside = "$venv-old-$([DateTime]::Now.Ticks)"
+            Log "Không xoá hết được môi trường cũ, chuyển sang $aside" "Yellow"
+            try { [IO.Directory]::Move($venv, $aside) } catch { Log "  lỗi: $_" "Yellow" }
+        }
+    }
     Get-ChildItem (Join-Path $AppDir "python") -Directory -Filter "cpython-*" -ErrorAction SilentlyContinue | ForEach-Object {
         if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { cmd /c rmdir "$($_.FullName)" 2>$null }
         else { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
     }
     Progress 8 venv ""
     Step "Tạo môi trường"
-    if ((Run $uv @("venv", "--python", $basePy, $venv)) -ne 0) { Fail "Không tạo được môi trường Python" }
+    if ((Run $uv @("venv", "--clear", "--python", $basePy, $venv)) -ne 0) { Fail "Không tạo được môi trường Python" }
 }
 
 Step "Tải và cài thư viện (có thể mất 5-15 phút tùy mạng)"
@@ -164,6 +178,7 @@ if ($code -ne 0) { Fail "Thư viện cài chưa đúng (mã $code)" }
 # Dọn bộ nhớ đệm tải về (~2-3GB) để tiết kiệm ổ đĩa
 Run $uv @("cache", "clean") | Out-Null
 Log ""; Log "Xong. Mở RetouchAI để tải mô hình AI lần đầu." "Green"
+Get-ChildItem $AppDir -Directory -Filter ".venv-old-*" -ErrorAction SilentlyContinue | ForEach-Object { cmd /c "rd /s /q `"\\?\$($_.FullName)`"" 2>$null }
 Progress 100 done $(if ($nvidia -and $used -eq "cpu") { "cpu-fallback" } else { "" })
 $logw.Close()
 exit 0
