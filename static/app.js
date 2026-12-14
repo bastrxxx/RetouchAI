@@ -582,13 +582,16 @@ function downloadModels(group) {
     m.hidden = false;
     let hidden = false;
     $("#dlHide").onclick = () => { hidden = true; m.hidden = true; resolve(false); };
-    const begin = async () => { $("#dlRetry").hidden = true; await api("/api/models/download", { json: { groups: [group] } }); };
-    $("#dlRetry").onclick = begin;
+    let tries = 0, retryTimer = null;
+    const begin = async () => { $("#dlRetry").hidden = true; try { await api("/api/models/download", { json: { groups: [group] } }); } catch {} };
+    $("#dlRetry").onclick = () => { clearTimeout(retryTimer); retryTimer = null; tries = 0; begin(); };
     await begin();
     const poll = async () => {
       const d = await refreshModels(), j = d.job;
       if (d.groups[group].installed) {
-        m.hidden = true; toast(req ? "Đã tải xong mô hình AI" : `Đã tải xong: ${info.label}`);
+        m.hidden = true;
+        if (await restartAfterDownload(req ? "mô hình AI" : info.label)) return;
+        toast(req ? "Đã tải xong mô hình AI" : `Đã tải xong: ${info.label}`);
         S.cfg = await (await api("/api/config")).json(); const im = cur(); if (im) im.upInfo = null; renderTools();
         if (!hidden) resolve(true);
         return;
@@ -599,13 +602,27 @@ function downloadModels(group) {
         $("#dlSpeed").textContent = j.speed ? `${(j.speed / 1e6).toFixed(1)} MB/s · còn ${fmtSec((j.total - j.done) / j.speed)}` : "";
       }
       if (j.error && !j.running) {
-        $("#dlStatus").textContent = "Lỗi tải: " + j.error + ". Kiểm tra mạng rồi bấm Thử lại (phần đã tải được giữ lại).";
+        if (tries < 5 && !retryTimer) {  // tự tải lại (phần đã tải được giữ lại)
+          tries++;
+          $("#dlStatus").textContent = `Lỗi tải: ${j.error}. Tự thử lại sau 10 giây (lần ${tries}/5)…`;
+          retryTimer = setTimeout(async () => { retryTimer = null; await begin(); }, 10000);
+        } else if (!retryTimer) {
+          $("#dlStatus").textContent = "Lỗi tải: " + j.error + ". Kiểm tra mạng rồi bấm Thử lại (phần đã tải được giữ lại).";
+        }
         $("#dlRetry").hidden = false;
       } else if (j.running) $("#dlStatus").textContent = "Đang tải " + (j.file || "");
       setTimeout(poll, 700);
     };
     poll();
   });
+}
+
+// Tải xong mô hình -> khởi động lại app để nạp mô hình mới (hỏi trước nếu đang có ảnh mở)
+async function restartAfterDownload(label) {
+  if (!hasNative()) return false;  // chạy trên trình duyệt (phát triển): không khởi động lại
+  if (S.images && S.images.length && !confirm(`Đã tải xong ${label}. Khởi động lại RetouchAI để dùng ngay?\n(Ảnh đang mở sẽ phải mở lại; chọn Huỷ để tiếp tục làm việc.)`)) return false;
+  toast(`Đã tải xong ${label}. Đang khởi động lại…`, 10000);
+  try { const r = await (await api("/api/restart", { json: {} })).json(); return !!r.ok; } catch { return false; }
 }
 
 /* ------------------------------------------------------------------ Upscale AI */

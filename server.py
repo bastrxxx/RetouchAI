@@ -33,6 +33,18 @@ os.makedirs(DATA_DIR, exist_ok=True)
 app = FastAPI(title="RetouchAI")
 
 
+@app.exception_handler(Exception)
+async def _on_error(request, exc):
+    """Lỗi xử lý: ghi traceback vào nhật ký và trả lý do ngắn gọn cho giao diện (thay vì '500 Internal Server Error')."""
+    import traceback
+    tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    print(f"ERROR {request.url.path}:\n{tb}", flush=True)
+    msg = f"{type(exc).__name__}: {exc}"
+    if isinstance(exc, (FileNotFoundError, OSError)) and "models" in str(exc).replace("\\", "/"):
+        msg = "Thiếu tệp mô hình AI (tải chưa xong hoặc bị hỏng). Mở tab chức năng và bấm tải lại. " + msg
+    return Response(msg[:600], status_code=500, media_type="text/plain; charset=utf-8")
+
+
 # ---------------------------------------------------------------- ảnh trong bộ nhớ
 class Img:
     def __init__(self, name, path, full):
@@ -463,6 +475,17 @@ def _warm_after_download():
         time.sleep(1)
     if DL.status()["groups"]["core"]["installed"]:
         warmup()
+
+
+@app.post("/api/restart")
+def restart_app():
+    """Khởi động lại app (nạp mô hình vừa tải). Chỉ có tác dụng khi chạy bằng cửa sổ app (desktop.py)."""
+    main = sys.modules.get("__main__")
+    fn = getattr(main, "restart", None)
+    if not fn or "--serve" in sys.argv:
+        return {"ok": False}
+    threading.Timer(0.5, fn).start()
+    return {"ok": True}
 
 
 _GPU = None

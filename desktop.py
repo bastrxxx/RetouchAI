@@ -74,7 +74,81 @@ def _branding():
         print("branding skipped:", e, flush=True)
 
 
+# ---------------------------------------------------------------- chỉ một cửa sổ app
+_LOCK = None
+
+
+def _single_instance(wait=0.0) -> bool:
+    """Giữ khoá độc quyền suốt lúc app chạy. Đã có app khác đang mở -> False (sau khi chờ tối đa `wait` giây)."""
+    global _LOCK
+    path = os.path.join(_data_dir(), "app.lock")
+    end = time.time() + wait
+    while True:
+        try:
+            fh = open(path, "a+")
+            if sys.platform == "win32":
+                import msvcrt
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _LOCK = fh
+            return True
+        except OSError:
+            try:
+                fh.close()
+            except Exception:
+                pass
+            if time.time() >= end:
+                return False
+            time.sleep(0.3)
+
+
+def _data_dir():
+    if sys.platform == "win32":
+        d = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "RetouchAI")
+    elif sys.platform == "darwin":
+        d = os.path.expanduser("~/Library/Application Support/RetouchAI")
+    else:
+        d = os.path.expanduser("~/.local/share/RetouchAI")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _focus_existing():
+    """Đưa cửa sổ RetouchAI đang mở lên trước."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        hwnd = u.FindWindowW(None, "RetouchAI")
+        if hwnd:
+            u.ShowWindow(hwnd, 9)  # SW_RESTORE
+            u.SetForegroundWindow(hwnd)
+    except Exception:
+        pass
+
+
+def restart():
+    """Khởi động lại app (sau khi tải xong mô hình): mở tiến trình mới rồi thoát tiến trình này.
+    Tiến trình mới chờ khoá được nhả rồi mới mở cửa sổ."""
+    import subprocess
+    args = [sys.executable, os.path.abspath(__file__), "--restarted"]
+    kw = {}
+    if sys.platform == "win32":
+        kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen(args, cwd=ROOT, close_fds=True, **kw)
+    time.sleep(0.3)
+    os._exit(0)
+
+
 def main():
+    if "--serve" not in sys.argv and not _single_instance(wait=20 if "--restarted" in sys.argv else 0):
+        print("RetouchAI đang mở: chuyển sang cửa sổ đang chạy.", flush=True)
+        _focus_existing()
+        return
     port = free_port(7870 if "--serve" in sys.argv else 7860)
     threading.Thread(target=run_server, args=(port,), daemon=True).start()
     from server import warmup

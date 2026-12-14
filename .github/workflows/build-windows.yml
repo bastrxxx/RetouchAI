@@ -84,6 +84,18 @@ jobs:
           if (-not (Select-String -Path "$app\setup_env.log" -Pattern "không đổi" -Quiet)) { throw "fast path not taken" }
           if (Select-String -Path "$app\setup_env.log" -Pattern "Downloading" -Quiet) { throw "downloaded something on fast path" }
           "Update took $([int]$t.TotalSeconds)s"
+      # Chạy server thật, tải mô hình và gọi từng chức năng AI (xoá nền, màu, nâng cấp, phục hồi)
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: samples
+          path: src
+      - name: Feature self-test (real server + models)
+        timeout-minutes: 40
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
+          & "$app\.venv\Scripts\python.exe" "$app\windows\selftest.py" "$PWD\src\samples\astronaut.jpg" core color codeformer maxim
+          if ($LASTEXITCODE) { throw "self-test failed" }
       # Máy chủ GitHub không có GPU: kiểm tra riêng việc tải được bộ thư viện bản CUDA (máy người dùng có NVIDIA)
       - name: Resolve CUDA builds (cu126, cu132)
         timeout-minutes: 40
