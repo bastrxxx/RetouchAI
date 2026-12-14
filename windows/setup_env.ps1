@@ -17,6 +17,10 @@ $env:UV_LINK_MODE = "copy"
 $env:UV_HTTP_TIMEOUT = "300"
 $env:UV_NO_PROGRESS = "1"
 $env:NO_COLOR = "1"
+# Không tạo lối tắt python3.12.exe trong ~/.local/bin và không ghi Python vào Registry (app không cần;
+# cài đè bản cũ có thể bị từ chối ở hai bước này)
+$env:UV_PYTHON_INSTALL_BIN = "0"
+$env:UV_PYTHON_INSTALL_REGISTRY = "0"
 
 # Nhật ký: mở tệp một lần, cho phép chương trình khác (diệt virus, bộ cài) đọc cùng lúc -> không bị lỗi khoá tệp
 $fs = [System.IO.File]::Open($log, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
@@ -70,14 +74,32 @@ if ($nvidia) {
     Log "Không có card NVIDIA: cài PyTorch bản CPU. Một số tính năng AI nặng sẽ chạy chậm hoặc không dùng được."
 }
 
-Progress 2 python ""
-Step "Tải Python 3.12"
-if ((Run $uv @("python", "install", "3.12")) -ne 0) { Fail "Không tải được Python (kiểm tra Internet)" }
-
-if (-not (Test-Path $py)) {
+# Môi trường cũ (cài đè bản trước) còn chạy được thì dùng lại, bỏ qua bước tải Python
+$venvOk = $false
+if (Test-Path $py) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    & $py -c "import sys; assert sys.version_info[:2] == (3, 12)" 2>$null
+    $venvOk = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $old
+    Log "Môi trường Python có sẵn: $(if ($venvOk) { 'dùng lại' } else { 'hỏng, tạo lại' })"
+}
+if (-not $venvOk) {
+    Progress 2 python ""
+    Step "Tải Python 3.12"
+    $pyOk = $false
+    for ($i = 1; $i -le 3 -and -not $pyOk; $i++) {
+        $code = Run $uv @("python", "install", "3.12")
+        if ($code -eq 0) { $pyOk = $true } else { Log "Tải Python thất bại (mã $code), thử lại ($i/3)..." "Yellow"; Start-Sleep 5 }
+    }
+    if (Test-Path $venv) { Remove-Item -Recurse -Force $venv -ErrorAction SilentlyContinue }
     Progress 8 venv ""
     Step "Tạo môi trường"
-    if ((Run $uv @("venv", "--python", "3.12", "--python-preference", "only-managed", $venv)) -ne 0) { Fail "Không tạo được môi trường Python" }
+    # Python do uv tải về; không có thì dùng Python 3.12 đã cài sẵn trên máy (nếu có)
+    $pref = if ($pyOk) { "only-managed" } else { "system" }
+    if (-not $pyOk) { Log "Thử dùng Python 3.12 có sẵn trên máy..." "Yellow" }
+    if ((Run $uv @("venv", "--python", "3.12", "--python-preference", $pref, $venv)) -ne 0) {
+        Fail "Không tải được Python 3.12 (kiểm tra Internet, tường lửa hoặc phần mềm diệt virus)"
+    }
 }
 
 Step "Tải và cài thư viện (có thể mất 5-15 phút tùy mạng)"

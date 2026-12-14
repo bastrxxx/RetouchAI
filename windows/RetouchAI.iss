@@ -4,7 +4,7 @@
 ; Biên dịch: chạy windows\build.ps1 (tự tải uv.exe và gói tiếng Việt rồi gọi ISCC).
 
 #define AppName "RetouchAI"
-#define AppVersion "1.1.2"
+#define AppVersion "1.1.3"
 #define Src ".."
 
 [Setup]
@@ -105,6 +105,20 @@ begin
     (WizardForm.ProgressGauge.Max - WizardForm.ProgressGauge.Min) * EnvPct div 100;
 end;
 
+// Vài dòng cuối của nhật ký để hiện trong hộp báo lỗi
+function LogTail(const Path: String; N: Integer): String;
+var
+  Lines: TArrayOfString;
+  I, Start: Integer;
+begin
+  Result := '';
+  if not LoadStringsFromFile(Path, Lines) then Exit;
+  Start := GetArrayLength(Lines) - N;
+  if Start < 0 then Start := 0;
+  for I := Start to GetArrayLength(Lines) - 1 do
+    if Trim(Lines[I]) <> '' then Result := Result + Copy(Lines[I], 1, 160) + #13#10;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
@@ -120,9 +134,11 @@ begin
         '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\windows\setup_env.ps1') +
         '" -AppDir "' + ExpandConstant('{app}') + '" -Quiet',
         ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code, @OnSetupLog) or (Code <> 0) then
-      MsgBox('Chưa cài xong thư viện (thường do mất mạng).' + #13#10 +
-             'Hãy kiểm tra Internet rồi mở "Sửa lỗi cài đặt RetouchAI" trong menu Start để chạy lại.' + #13#10 +
-             'Nhật ký: ' + ExpandConstant('{app}\setup_env.log'), mbError, MB_OK);
+      MsgBox('Chưa cài xong thư viện.' + #13#10 +
+             'Hãy kiểm tra Internet rồi mở "Sửa lỗi cài đặt RetouchAI" trong menu Start để chạy lại.' + #13#10#13#10 +
+             'Chi tiết (gửi phần này nếu cần hỗ trợ):' + #13#10 +
+             LogTail(ExpandConstant('{app}\setup_env.log'), 12) + #13#10 +
+             'Nhật ký đầy đủ: ' + ExpandConstant('{app}\setup_env.log'), mbError, MB_OK);
   end;
 end;
 

@@ -50,6 +50,15 @@ jobs:
           Set-Location $app
           & .venv\Scripts\python.exe -c "import server, engine.restore, engine.autocolor, engine.relight; print('server import OK')"
           if ($LASTEXITCODE) { throw "import failed" }
+      # Cài đè lần hai (người dùng nâng cấp từ bản cũ): phải dùng lại môi trường và vẫn thành công
+      - name: Re-install over existing (upgrade)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem setup\*.exe | Select-Object -First 1
+          $p = Start-Process $exe.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install2.log' -Wait -PassThru
+          $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
+          Get-Content "$app\setup_env.log"
+          if (-not (Select-String -Path "$app\setup_env.log" -Pattern "Xong\." -Quiet)) { throw "re-install failed" }
       # Máy chủ GitHub không có GPU: kiểm tra riêng việc tải được bộ thư viện bản CUDA (máy người dùng có NVIDIA)
       - name: Resolve CUDA builds (cu126, cu132)
         shell: pwsh
@@ -60,6 +69,7 @@ jobs:
             $env:RETOUCHAI_TORCH_BACKENDS = $b
             powershell -NoProfile -ExecutionPolicy Bypass -File "$app\windows\setup_env.ps1" -AppDir $app
             if ($LASTEXITCODE) { Get-Content "$app\setup_env.log" -Tail 60; throw "setup failed for $b" }
+            if (-not (Select-String -Path "$app\setup_env.log" -Pattern "Xong\." -Quiet)) { throw "setup incomplete for $b" }
             Get-Content "$app\setup_env.log" | Select-String "torch|CUDA"
           }
       - name: Collect logs
