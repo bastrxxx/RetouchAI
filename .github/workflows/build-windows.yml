@@ -33,6 +33,7 @@ jobs:
           name: RetouchAI-Setup
           path: setup
       - name: Run installer (silent)
+        timeout-minutes: 25
         shell: pwsh
         run: |
           $exe = Get-ChildItem setup\*.exe | Select-Object -First 1
@@ -44,6 +45,8 @@ jobs:
         run: |
           $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
           Get-Content "$app\setup_env.log" -ErrorAction SilentlyContinue
+          Get-Content install.log -Tail 40 -ErrorAction SilentlyContinue
+          Get-Process powershell, uv, python -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, StartTime
           Get-ChildItem $app -ErrorAction SilentlyContinue
       - name: Smoke test
         shell: pwsh
@@ -54,6 +57,7 @@ jobs:
           if ($LASTEXITCODE) { throw "import failed" }
       # Cài đè lần hai (người dùng nâng cấp từ bản cũ): phải dùng lại môi trường và vẫn thành công
       - name: Re-install over existing (upgrade)
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $exe = Get-ChildItem setup\*.exe | Select-Object -First 1
@@ -63,6 +67,7 @@ jobs:
           if (-not (Select-String -Path "$app\setup_env.log" -Pattern "Xong\." -Quiet)) { throw "re-install failed" }
       # Máy chủ GitHub không có GPU: kiểm tra riêng việc tải được bộ thư viện bản CUDA (máy người dùng có NVIDIA)
       - name: Resolve CUDA builds (cu126, cu132)
+        timeout-minutes: 40
         shell: pwsh
         run: |
           $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
