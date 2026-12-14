@@ -93,7 +93,8 @@ function Get-Python {
                 Log "Tải $u (lần $i)"
                 $ProgressPreference = "SilentlyContinue"
                 Invoke-WebRequest -Uri $u -OutFile $tmp -UseBasicParsing -TimeoutSec 300
-                $h = (Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower()
+                $fs = [IO.File]::OpenRead($tmp)
+                try { $h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($fs) | ForEach-Object { $_.ToString("x2") }) } finally { $fs.Dispose() }
                 if ($h -ne $PySha) { throw "sai SHA-256 ($h)" }
                 if (Test-Path $pyHome) { Remove-Item -Recurse -Force $pyHome }
                 Add-Type -AssemblyName System.IO.Compression.FileSystem

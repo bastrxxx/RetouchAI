@@ -134,11 +134,11 @@ begin
         '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\windows\setup_env.ps1') +
         '" -AppDir "' + ExpandConstant('{app}') + '" -Quiet',
         ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code, @OnSetupLog) or (Code <> 0) then
-      MsgBox('Chưa cài xong thư viện.' + #13#10 +
+      SuppressibleMsgBox('Chưa cài xong thư viện.' + #13#10 +
              'Hãy kiểm tra Internet rồi mở "Sửa lỗi cài đặt RetouchAI" trong menu Start để chạy lại.' + #13#10#13#10 +
              'Chi tiết (gửi phần này nếu cần hỗ trợ):' + #13#10 +
              LogTail(ExpandConstant('{app}\setup_env.log'), 12) + #13#10 +
-             'Nhật ký đầy đủ: ' + ExpandConstant('{app}\setup_env.log'), mbError, MB_OK);
+             'Nhật ký đầy đủ: ' + ExpandConstant('{app}\setup_env.log'), mbError, MB_OK, IDOK);
   end;
 end;
 
