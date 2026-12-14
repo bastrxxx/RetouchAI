@@ -74,32 +74,65 @@ if ($nvidia) {
     Log "Không có card NVIDIA: cài PyTorch bản CPU. Một số tính năng AI nặng sẽ chạy chậm hoặc không dùng được."
 }
 
-# Môi trường cũ (cài đè bản trước) còn chạy được thì dùng lại, bỏ qua bước tải Python
+# Python 3.12 chính thức (gói NuGet của python.org): giải nén thẳng vào thư mục app, không tạo junction.
+# (Python do uv quản lý dùng junction "cpython-3.12-…" -> trên một số máy bị chặn: os error 448 untrusted mount point)
+$PyVer = "3.12.10"
+$PySha = "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8"
+$PyUrls = @("https://api.nuget.org/v3-flatcontainer/python/$PyVer/python.$PyVer.nupkg",
+            "https://huggingface.co/jackiekiller/RetouchAI-models/resolve/main/python/python.$PyVer.nupkg")
+$pyHome = Join-Path $AppDir "python\py$PyVer"
+$basePy = Join-Path $pyHome "tools\python.exe"
+
+function Get-Python {
+    if (Test-Path $basePy) { return $true }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $tmp = Join-Path $env:TEMP "retouchai-python-$PyVer.zip"
+    foreach ($u in $PyUrls) {
+        for ($i = 1; $i -le 2; $i++) {
+            try {
+                Log "Tải $u (lần $i)"
+                $ProgressPreference = "SilentlyContinue"
+                Invoke-WebRequest -Uri $u -OutFile $tmp -UseBasicParsing -TimeoutSec 300
+                $h = (Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower()
+                if ($h -ne $PySha) { throw "sai SHA-256 ($h)" }
+                if (Test-Path $pyHome) { Remove-Item -Recurse -Force $pyHome }
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                [IO.Compression.ZipFile]::ExtractToDirectory($tmp, $pyHome)
+                Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+                if (Test-Path $basePy) { return $true }
+                throw "gói Python thiếu tools\python.exe"
+            } catch { Log "  lỗi: $_" "Yellow"; Start-Sleep 3 }
+        }
+    }
+    return $false
+}
+
+# Môi trường cũ (cài đè bản trước) còn chạy được và không dựa vào junction của uv thì dùng lại
 $venvOk = $false
-if (Test-Path $py) {
-    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    & $py -c "import sys; assert sys.version_info[:2] == (3, 12)" 2>$null
-    $venvOk = ($LASTEXITCODE -eq 0)
-    $ErrorActionPreference = $old
-    Log "Môi trường Python có sẵn: $(if ($venvOk) { 'dùng lại' } else { 'hỏng, tạo lại' })"
+$cfg = Join-Path $venv "pyvenv.cfg"
+if ((Test-Path $py) -and (Test-Path $cfg)) {
+    $home_ = (Get-Content $cfg | Where-Object { $_ -match '^home\s*=' }) -join ""
+    if ($home_ -match [regex]::Escape($pyHome)) {
+        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        & $py -c "import sys; assert sys.version_info[:2] == (3, 12)" 2>$null
+        $venvOk = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = $old
+    }
+    Log "Môi trường Python có sẵn: $(if ($venvOk) { 'dùng lại' } else { 'tạo lại' }) ($home_)"
 }
 if (-not $venvOk) {
     Progress 2 python ""
-    Step "Tải Python 3.12"
-    $pyOk = $false
-    for ($i = 1; $i -le 3 -and -not $pyOk; $i++) {
-        $code = Run $uv @("python", "install", "3.12")
-        if ($code -eq 0) { $pyOk = $true } else { Log "Tải Python thất bại (mã $code), thử lại ($i/3)..." "Yellow"; Start-Sleep 5 }
-    }
+    Step "Tải Python $PyVer"
+    if (-not (Get-Python)) { Fail "Không tải được Python $PyVer (kiểm tra Internet, tường lửa hoặc phần mềm diệt virus)" }
+    # Dọn môi trường và Python cũ do uv quản lý (có junction) từ các bản trước
     if (Test-Path $venv) { Remove-Item -Recurse -Force $venv -ErrorAction SilentlyContinue }
+    Get-ChildItem (Join-Path $AppDir "python") -Directory -Filter "cpython-*" -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { cmd /c rmdir "$($_.FullName)" 2>$null }
+        else { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
+    }
     Progress 8 venv ""
     Step "Tạo môi trường"
-    # Python do uv tải về; không có thì dùng Python 3.12 đã cài sẵn trên máy (nếu có)
-    $pref = if ($pyOk) { "only-managed" } else { "system" }
-    if (-not $pyOk) { Log "Thử dùng Python 3.12 có sẵn trên máy..." "Yellow" }
-    if ((Run $uv @("venv", "--python", "3.12", "--python-preference", $pref, $venv)) -ne 0) {
-        Fail "Không tải được Python 3.12 (kiểm tra Internet, tường lửa hoặc phần mềm diệt virus)"
-    }
+    if ((Run $uv @("venv", "--python", $basePy, $venv)) -ne 0) { Fail "Không tạo được môi trường Python" }
 }
 
 Step "Tải và cài thư viện (có thể mất 5-15 phút tùy mạng)"
