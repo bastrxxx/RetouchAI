@@ -501,7 +501,7 @@ def _gpu():
 # ---------------------------------------------------------------- preset người dùng
 def _read_presets():
     try:
-        with open(PRESETS_FILE) as f:
+        with open(PRESETS_FILE, encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return []
@@ -520,7 +520,7 @@ class Preset(BaseModel):
 @app.post("/api/presets")
 def save_preset(p: Preset):
     items = [x for x in _read_presets() if x["name"] != p.name] + [{"name": p.name, "settings": p.settings}]
-    with open(PRESETS_FILE, "w") as f:
+    with open(PRESETS_FILE, "w", encoding="utf-8") as f:
         json.dump(items, f, ensure_ascii=False, indent=1)
     return items
 
@@ -528,7 +528,7 @@ def save_preset(p: Preset):
 @app.delete("/api/presets/{name}")
 def delete_preset(name: str):
     items = [x for x in _read_presets() if x["name"] != name]
-    with open(PRESETS_FILE, "w") as f:
+    with open(PRESETS_FILE, "w", encoding="utf-8") as f:
         json.dump(items, f, ensure_ascii=False, indent=1)
     return items
 

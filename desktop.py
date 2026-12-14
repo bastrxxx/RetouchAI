@@ -13,6 +13,11 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 os.chdir(ROOT)
 sys.path.insert(0, ROOT)
 
+if sys.platform == "win32" and not sys.flags.utf8_mode and "--no-utf8" not in sys.argv:
+    # Windows: chạy lại ở chế độ UTF-8 (mặc định Python đọc/ghi tệp bằng bảng mã cp1252 -> lỗi tiếng Việt)
+    import subprocess
+    sys.exit(subprocess.call([sys.executable, "-X", "utf8", os.path.abspath(__file__), *sys.argv[1:], "--no-utf8"]))
+
 if sys.stdout is None or sys.stderr is None:
     # Windows chạy bằng pythonw.exe (không có cửa sổ dòng lệnh): ghi log ra tệp, tránh lỗi khi in
     _logdir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "RetouchAI", "logs")
@@ -135,7 +140,7 @@ def restart():
     """Khởi động lại app (sau khi tải xong mô hình): mở tiến trình mới rồi thoát tiến trình này.
     Tiến trình mới chờ khoá được nhả rồi mới mở cửa sổ."""
     import subprocess
-    args = [sys.executable, os.path.abspath(__file__), "--restarted"]
+    args = [sys.executable, "-X", "utf8", os.path.abspath(__file__), "--restarted"]
     kw = {}
     if sys.platform == "win32":
         kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP

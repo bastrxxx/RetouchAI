@@ -53,12 +53,12 @@ Source: "{#Src}\windows\requirements-win.txt"; DestDir: "{app}\windows"; Flags: 
 Source: "{#Src}\windows\tools\uv.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\RetouchAI.ico"; AppUserModelID: "RetouchAI.App"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\RetouchAI.ico"; AppUserModelID: "RetouchAI.App"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-X utf8 ""{app}\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\RetouchAI.ico"; AppUserModelID: "RetouchAI.App"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-X utf8 ""{app}\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\RetouchAI.ico"; AppUserModelID: "RetouchAI.App"; Tasks: desktopicon
 Name: "{autoprograms}\Sửa lỗi cài đặt RetouchAI"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\windows\setup_env.ps1"" -AppDir ""{app}"""; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: """{app}\desktop.py"""; WorkingDir: "{app}"; Description: "Mở RetouchAI"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-X utf8 ""{app}\desktop.py"""; WorkingDir: "{app}"; Description: "Mở RetouchAI"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"

@@ -19,6 +19,11 @@ sys.path.insert(0, ROOT)
 
 
 def main():
+    for st in (sys.stdout, sys.stderr):
+        try:
+            st.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     img = os.path.abspath(sys.argv[1])
     groups = sys.argv[2:] or ["core", "color"]
 

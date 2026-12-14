@@ -171,7 +171,7 @@ def _load():
                 unet.set_attention_slice(4)
         except Exception as e:
             print("relight: attention setup:", e, flush=True)
-        sched_cfg = json.load(open(os.path.join(d, "scheduler", "scheduler_config.json")))
+        sched_cfg = json.load(open(os.path.join(d, "scheduler", "scheduler_config.json"), encoding="utf-8"))
         _pipe = dict(tokenizer=tok, text_encoder=te, vae=vae, unet=unet, sched_cfg=sched_cfg,
                      device=dev, dtype=dt, vdtype=vdt)
         return _pipe

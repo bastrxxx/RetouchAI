@@ -94,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
-          & "$app\.venv\Scripts\python.exe" "$app\windows\selftest.py" "$PWD\src\samples\astronaut.jpg" core color codeformer maxim
+          & "$app\.venv\Scripts\python.exe" -X utf8 "$app\windows\selftest.py" "$PWD\src\samples\astronaut.jpg" core color codeformer maxim
           if ($LASTEXITCODE) { throw "self-test failed" }
       # Máy chủ GitHub không có GPU: kiểm tra riêng việc tải được bộ thư viện bản CUDA (máy người dùng có NVIDIA)
       - name: Resolve CUDA builds (cu126, cu132)
