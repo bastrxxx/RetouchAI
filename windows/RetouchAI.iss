@@ -4,7 +4,7 @@
 ; Biên dịch: chạy windows\build.ps1 (tự tải uv.exe và gói tiếng Việt rồi gọi ISCC).
 
 #define AppName "RetouchAI"
-#define AppVersion "1.1.3"
+#define AppVersion "1.1.4"
 #define Src ".."
 
 [Setup]
