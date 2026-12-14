@@ -72,6 +72,18 @@ jobs:
           if (-not (Select-String -Path "$app\setup_env.log" -Pattern "Xong\." -Quiet)) { throw "re-install failed" }
           if (-not (Select-String -Path "$app\setup_env.log" -Pattern "Tạo môi trường" -Quiet)) { throw "venv was not recreated" }
           if (Get-ChildItem $app -Directory -Filter ".venv-old-*") { Write-Warning "leftover .venv-old-*" }
+      # Cập nhật lần nữa, thư viện không đổi: phải dùng lại, không tải gì, xong nhanh
+      - name: Update without library changes (fast path)
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
+          $exe = Get-ChildItem setup\*.exe | Select-Object -First 1
+          $t = Measure-Command { Start-Process $exe.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install3.log' -Wait }
+          Get-Content "$app\setup_env.log"
+          if (-not (Select-String -Path "$app\setup_env.log" -Pattern "không đổi" -Quiet)) { throw "fast path not taken" }
+          if (Select-String -Path "$app\setup_env.log" -Pattern "Downloading" -Quiet) { throw "downloaded something on fast path" }
+          "Update took $([int]$t.TotalSeconds)s"
       # Máy chủ GitHub không có GPU: kiểm tra riêng việc tải được bộ thư viện bản CUDA (máy người dùng có NVIDIA)
       - name: Resolve CUDA builds (cu126, cu132)
         timeout-minutes: 40

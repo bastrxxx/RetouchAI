@@ -108,6 +108,14 @@ function Get-Python {
     return $false
 }
 
+# Tắt RetouchAI đang mở (tiến trình chạy từ thư mục app) để thư viện không bị khoá khi cập nhật
+$procs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($AppDir, [StringComparison]::OrdinalIgnoreCase) -and $_.Id -ne $PID })
+foreach ($p in $procs) {
+    Log "Tắt tiến trình đang chạy: $($p.ProcessName) ($($p.Id))"
+    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+}
+if ($procs.Count) { Start-Sleep 2 }
+
 # Môi trường cũ (cài đè bản trước) còn chạy được và không dựa vào junction của uv thì dùng lại
 $venvOk = $false
 $cfg = Join-Path $venv "pyvenv.cfg"
@@ -127,12 +135,6 @@ if (-not $venvOk) {
     if (-not (Get-Python)) { Fail "Không tải được Python $PyVer (kiểm tra Internet, tường lửa hoặc phần mềm diệt virus)" }
     # Dọn môi trường và Python cũ do uv quản lý (có junction) từ các bản trước
     if (Test-Path $venv) {
-        # Tắt app/tiến trình đang chạy từ môi trường cũ (khoá tệp)
-        Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($venv, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object {
-            Log "Tắt tiến trình đang dùng môi trường cũ: $($_.ProcessName) ($($_.Id))"
-            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-        }
-        Start-Sleep 1
         # Xoá bằng uv/cmd (Remove-Item của PowerShell 5.1 lỗi với đường dẫn dài trong site-packages)
         cmd /c "rd /s /q `"\\?\$venv`"" 2>$null
         if (Test-Path $venv) {
@@ -150,11 +152,44 @@ if (-not $venvOk) {
     if ((Run $uv @("venv", "--clear", "--python", $basePy, $venv)) -ne 0) { Fail "Không tạo được môi trường Python" }
 }
 
-Step "Tải và cài thư viện (có thể mất 5-15 phút tùy mạng)"
 $req = Join-Path $AppDir "windows\requirements-win.txt"
-# Thứ tự thử: CUDA hợp với driver (auto) -> CUDA 12.6 (driver cũ hơn) -> CPU (luôn chạy được)
+$checkArgs = @("-c", "import torch, onnxruntime, cv2, mediapipe, webview, diffusers, transformers; print('torch', torch.__version__, 'CUDA:', torch.cuda.is_available()); print('onnxruntime', onnxruntime.get_available_providers())")
+
+# Dấu môi trường: mã danh sách thư viện + loại PyTorch đã cài. Cập nhật app mà danh sách không đổi -> dùng lại, không tải gì.
+$stampFile = Join-Path $venv "retouchai-env.txt"
+function Get-Sha([string]$path) {
+    $fs = [IO.File]::OpenRead($path)
+    try { return -join ([Security.Cryptography.SHA256]::Create().ComputeHash($fs) | ForEach-Object { $_.ToString("x2") }) } finally { $fs.Dispose() }
+}
+$reqSha = Get-Sha $req
+$prevSha = ""; $prevBackend = ""
+if ($venvOk -and (Test-Path $stampFile)) {
+    $kv = @{}; Get-Content $stampFile | ForEach-Object { $k, $v = $_ -split "=", 2; if ($k) { $kv[$k.Trim()] = "$v".Trim() } }
+    $prevSha = $kv["req"]; $prevBackend = $kv["backend"]
+}
+function Save-Stamp([string]$backend) {
+    [IO.File]::WriteAllText($stampFile, "req=$reqSha`r`nbackend=$backend`r`n")
+}
+
+$forced = [bool]$env:RETOUCHAI_TORCH_BACKENDS
+if ($venvOk -and -not $forced -and $prevSha -eq $reqSha) {
+    Step "Kiểm tra thư viện có sẵn"
+    Progress 50 check ""
+    if ((Run $py $checkArgs) -eq 0) {
+        Log ""; Log "Thư viện không đổi so với bản trước: dùng lại, không cần tải thêm." "Green"
+        Get-ChildItem $AppDir -Directory -Filter ".venv-old-*" -ErrorAction SilentlyContinue | ForEach-Object { cmd /c "rd /s /q `"\\?\$($_.FullName)`"" 2>$null }
+        Progress 100 done ""
+        $logw.Close()
+        exit 0
+    }
+    Log "Thư viện có sẵn bị hỏng, cài lại phần thiếu..." "Yellow"
+}
+
+Step "Tải và cài thư viện (có thể mất 5-15 phút tùy mạng; cập nhật chỉ tải phần mới)"
+# Thứ tự thử: loại đã dùng lần trước (chỉ tải phần mới) -> CUDA hợp với driver (auto) -> CUDA 12.6 (driver cũ hơn) -> CPU (luôn chạy được)
 $backends = if ($nvidia) { @("auto", "cu126", "cpu") } else { @("cpu") }
-if ($env:RETOUCHAI_TORCH_BACKENDS) { $backends = $env:RETOUCHAI_TORCH_BACKENDS -split "," }  # để kiểm thử
+if ($prevBackend) { $backends = @($prevBackend) + @($backends | Where-Object { $_ -ne $prevBackend }) }
+if ($forced) { $backends = $env:RETOUCHAI_TORCH_BACKENDS -split "," }  # để kiểm thử
 $ok = $false
 foreach ($b in $backends) {
     for ($i = 1; $i -le 2 -and -not $ok; $i++) {
@@ -167,17 +202,27 @@ foreach ($b in $backends) {
     if ($ok) { break }
     Log "Không cài được với '$b', chuyển sang lựa chọn tiếp theo." "Yellow"
 }
-if (-not $ok) { Fail "Cài thư viện thất bại. Kiểm tra Internet rồi mở 'Sửa lỗi cài đặt RetouchAI' trong menu Start." }
+if (-not $ok) {
+    # Cập nhật: tải phần mới thất bại nhưng thư viện cũ vẫn chạy -> vẫn dùng được, không báo lỗi
+    if ($venvOk -and ((Run $py $checkArgs) -eq 0)) {
+        Log ""; Log "Chưa tải được thư viện mới (mạng?). Vẫn dùng thư viện cũ; tính năng mới có thể chưa chạy. Khi có mạng, mở 'Sửa lỗi cài đặt RetouchAI' để cài nốt." "Yellow"
+        Progress 100 done "partial"
+        $logw.Close()
+        exit 0
+    }
+    Fail "Cài thư viện thất bại. Kiểm tra Internet rồi mở 'Sửa lỗi cài đặt RetouchAI' trong menu Start."
+}
 if ($nvidia -and $used -eq "cpu") { Log "Chú ý: đã phải dùng PyTorch bản CPU. Hãy cập nhật driver NVIDIA rồi chạy 'Sửa lỗi cài đặt RetouchAI' để dùng GPU." "Yellow" }
 
 Progress 93 check ""
 Step "Kiểm tra"
-$code = Run $py @("-c", "import torch, onnxruntime, cv2, mediapipe, webview, diffusers, transformers; print('torch', torch.__version__, 'CUDA:', torch.cuda.is_available()); print('onnxruntime', onnxruntime.get_available_providers())")
+$code = Run $py $checkArgs
 if ($code -ne 0) { Fail "Thư viện cài chưa đúng (mã $code)" }
+Save-Stamp $used
 
 # Dọn bộ nhớ đệm tải về (~2-3GB) để tiết kiệm ổ đĩa
 Run $uv @("cache", "clean") | Out-Null
-Log ""; Log "Xong. Mở RetouchAI để tải mô hình AI lần đầu." "Green"
+Log ""; Log "Xong. Mở RetouchAI; mô hình AI nào còn thiếu sẽ được tải khi cần, mô hình đã có được dùng lại." "Green"
 Get-ChildItem $AppDir -Directory -Filter ".venv-old-*" -ErrorAction SilentlyContinue | ForEach-Object { cmd /c "rd /s /q `"\\?\$($_.FullName)`"" 2>$null }
 Progress 100 done $(if ($nvidia -and $used -eq "cpu") { "cpu-fallback" } else { "" })
 $logw.Close()

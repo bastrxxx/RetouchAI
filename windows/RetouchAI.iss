@@ -94,6 +94,7 @@ begin
   else if Stage = 'install' then Txt := 'Đang cài thư viện…'
   else if Stage = 'installed' then Txt := 'Đã cài thư viện, đang dọn dẹp…'
   else if Stage = 'check' then Txt := 'Đang kiểm tra…'
+  else if (Stage = 'done') and (Detail = 'partial') then Txt := 'Xong (dùng thư viện cũ; chạy "Sửa lỗi cài đặt" khi có mạng để cài nốt).'
   else if Stage = 'done' then Txt := 'Hoàn tất.'
   else Txt := '';
   if Txt <> '' then
