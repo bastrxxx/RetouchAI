@@ -87,21 +87,110 @@ def gpu_info() -> dict:
     return {"backend": "cpu", "name": "CPU", "vram_gb": 0}
 
 
+_ORT_GPU_BAD = False  # GPU của onnxruntime (DirectML/CUDA) đã lỗi trên máy này -> dùng CPU cho mọi phiên sau
+
+
+class _SafeSession:
+    """Phiên onnxruntime chạy GPU, lỗi khi chạy (vd DirectML chọn nhầm card ảo / thiếu bộ nhớ) thì tự chuyển CPU và chạy lại."""
+
+    def __init__(self, path, sess, gpu):
+        self._path, self._sess, self._gpu = path, sess, gpu
+
+    def run(self, *a, **k):
+        global _ORT_GPU_BAD
+        try:
+            return self._sess.run(*a, **k)
+        except Exception as e:
+            if not self._gpu:
+                raise
+            print("onnxruntime GPU failed, switching to CPU:", e, flush=True)
+            _ORT_GPU_BAD = True
+            import onnxruntime as ort
+            self._sess = ort.InferenceSession(self._path, providers=["CPUExecutionProvider"])
+            self._gpu = False
+            return self._sess.run(*a, **k)
+
+    def __getattr__(self, name):
+        return getattr(self._sess, name)
+
+
 def ort_session(path: str):
-    """onnxruntime: CUDA > DirectML (mọi GPU trên Windows) > CPU. Lỗi GPU thì lùi về CPU."""
+    """onnxruntime: CUDA > DirectML (mọi GPU trên Windows) > CPU. Lỗi GPU (khi tạo hoặc khi chạy) thì lùi về CPU.
+    Đặt RETOUCHAI_ORT_CPU=1 để luôn dùng CPU."""
     import onnxruntime as ort
     avail = ort.get_available_providers()
-    prefs = [p for p in ("CUDAExecutionProvider", "DmlExecutionProvider") if p in avail]
-    so = ort.SessionOptions()
+    prefs = [] if (_ORT_GPU_BAD or os.environ.get("RETOUCHAI_ORT_CPU")) else \
+        [p for p in ("CUDAExecutionProvider", "DmlExecutionProvider") if p in avail]
     if prefs:
         try:
+            so = ort.SessionOptions()
             if "DmlExecutionProvider" in prefs:  # DirectML yêu cầu tắt chạy song song bộ nhớ
                 so.enable_mem_pattern = False
                 so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-            return ort.InferenceSession(path, so, providers=prefs + ["CPUExecutionProvider"])
+            provs = []
+            for p in prefs:
+                if p == "DmlExecutionProvider":
+                    provs.append((p, {"device_id": _dml_device()}))
+                else:
+                    provs.append(p)
+            sess = ort.InferenceSession(path, so, providers=provs + ["CPUExecutionProvider"])
+            gpu = any(p in sess.get_providers() for p in prefs)
+            return _SafeSession(path, sess, gpu)
         except Exception as e:
             print("GPU provider failed, using CPU:", e, flush=True)
-    return ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    return _SafeSession(path, ort.InferenceSession(path, providers=["CPUExecutionProvider"]), False)
+
+
+_DML_DEV = None
+
+
+def _dml_device() -> int:
+    """Chỉ số card cho DirectML: chọn card thật có nhiều bộ nhớ nhất (bỏ card ảo / Basic Render),
+    vd máy có 'StarDesk Virtual Display Adapter' đứng trước RTX 3060."""
+    global _DML_DEV
+    if _DML_DEV is not None:
+        return _DML_DEV
+    _DML_DEV = 0
+    if not IS_WIN:
+        return 0
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class DESC(ctypes.Structure):
+            _fields_ = [("Description", ctypes.c_wchar * 128), ("VendorId", ctypes.c_uint), ("DeviceId", ctypes.c_uint),
+                        ("SubSysId", ctypes.c_uint), ("Revision", ctypes.c_uint), ("DedicatedVideoMemory", ctypes.c_size_t),
+                        ("DedicatedSystemMemory", ctypes.c_size_t), ("SharedSystemMemory", ctypes.c_size_t),
+                        ("AdapterLuid", ctypes.c_int64), ("Flags", ctypes.c_uint)]
+
+        class GUID(ctypes.Structure):
+            _fields_ = [("a", ctypes.c_uint32), ("b", ctypes.c_uint16), ("c", ctypes.c_uint16), ("d", ctypes.c_ubyte * 8)]
+
+        iid = GUID(0x770aae78, 0xf26f, 0x4dba, (ctypes.c_ubyte * 8)(0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87))  # IDXGIFactory1
+        fac = ctypes.c_void_p()
+        if ctypes.windll.dxgi.CreateDXGIFactory1(ctypes.byref(iid), ctypes.byref(fac)) != 0:
+            return 0
+        vt = ctypes.cast(ctypes.cast(fac, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        enum1 = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p))(vt[12])
+        best, best_mem, i = 0, -1, 0
+        while True:
+            ad = ctypes.c_void_p()
+            if enum1(fac, i, ctypes.byref(ad)) != 0:
+                break
+            avt = ctypes.cast(ctypes.cast(ad, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+            d = DESC()
+            ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(DESC))(avt[10])(ad, ctypes.byref(d))  # GetDesc1
+            ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(avt[2])(ad)  # Release
+            soft = bool(d.Flags & 2)  # DXGI_ADAPTER_FLAG_SOFTWARE
+            print(f"DXGI adapter {i}: {d.Description} VRAM={d.DedicatedVideoMemory >> 20}MB{' (software)' if soft else ''}", flush=True)
+            if not soft and d.DedicatedVideoMemory > best_mem:
+                best, best_mem = i, d.DedicatedVideoMemory
+            i += 1
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vt[2])(fac)
+        _DML_DEV = best
+    except Exception as e:
+        print("DXGI enumerate failed:", e, flush=True)
+    return _DML_DEV
 
 
 def reveal(path: str):

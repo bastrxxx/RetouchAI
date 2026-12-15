@@ -222,11 +222,10 @@ function renderTools() {
   const st = settings();
   if (!st) { body.innerHTML = '<p class="hint" style="padding-top:12px">Nhập ảnh để bắt đầu chỉnh sửa.</p>'; return; }
   syncBrush();
-  if (S.rightTab === "background") return renderBgTools(body, st);
-  if (S.rightTab === "remove") return renderRemoveTools(body, st);
-  if (S.rightTab === "upscale") return renderUpscaleTools(body, st);
-  if (S.rightTab === "restore") return renderRestoreTools(body, st);
-  if (S.rightTab === "light") return renderLightTools(body, st);
+  const R = { background: renderBgTools, remove: renderRemoveTools, upscale: renderUpscaleTools,
+    restore: renderRestoreTools, light: renderLightTools }[S.rightTab];
+  if (R) { R(body, st); body.prepend(featStatusBox(S.rightTab)); return; }
+  body.appendChild(featStatusBox(S.rightTab));
 
   if (S.rightTab === "color") { body.appendChild(histogramBox()); colorAiSections(body, st); }
   for (const sec of TOOLS[S.rightTab]) {
@@ -565,6 +564,56 @@ function removeStrokes(pred, lastOnly, label) {
   } else st.strokes = list.filter((x) => !pred(x));
   commit(label); renderTools(); scheduleRender(0);
 }
+/* ------------------------------------------------------------------ kiểm tra tính năng AI */
+// Mỗi tab: tính năng nào cần mô hình -> kiểm tra chạy được chưa; lỗi thì có nút Tải lại (xoá tệp hỏng, tải lại, khởi động lại)
+const TAB_FEATS = { background: ["background"], remove: ["remove"], upscale: ["upscale", "seedvr2"],
+  restore: ["codeformer", "maxim"], light: ["relight"], color: ["color"] };
+const FEAT_GROUP = { background: "core", remove: "core", upscale: "core", seedvr2: "seedvr2", codeformer: "codeformer",
+  maxim: "maxim", color: "color", relight: "relight" };
+S.checks = {};
+function featStatusBox(tab) {
+  const box = el("div", { className: "feat-status" });
+  const feats = (TAB_FEATS[tab] || []).filter((f) => modelsHave(FEAT_GROUP[f]));
+  if (!feats.length) { box.hidden = true; return box; }
+  const draw = () => {
+    box.innerHTML = "";
+    for (const f of feats) {
+      const c = S.checks[f], row = el("div", { className: "fs-row" });
+      if (!c || c.pending) {
+        row.classList.add("wait"); row.innerHTML = `<i></i><span>Đang kiểm tra ${c?.label || ""}…</span>`;
+      } else if (c.ok) {
+        row.classList.add("ok");
+        row.innerHTML = `<i></i><span>${c.label}: sẵn sàng${c.cpu_fallback ? " (GPU lỗi, đang chạy bằng CPU)" : ""}</span>`;
+      } else {
+        row.classList.add("bad");
+        row.innerHTML = `<i></i><span><b>${c.label}: chưa chạy được.</b> ${esc(c.error || "")}</span><div class="fs-btns"><button class="fs-fix">Tải lại</button><button class="fs-re">Kiểm tra lại</button></div>`;
+        row.querySelector(".fs-fix").onclick = () => repairFeature(f);
+        row.querySelector(".fs-re").onclick = () => runCheck(f, true, draw);
+      }
+      box.appendChild(row);
+    }
+  };
+  for (const f of feats) if (!S.checks[f]) runCheck(f, false, draw);
+  draw();
+  return box;
+}
+async function runCheck(f, force, draw) {
+  S.checks[f] = { ...(S.checks[f] || {}), pending: true }; draw && draw();
+  try { S.checks[f] = await (await api(`/api/check/${f}${force ? "?force=1" : ""}`)).json(); }
+  catch (e) { S.checks[f] = { ok: false, error: e.message.slice(0, 300), label: f }; }
+  if (TAB_FEATS[S.rightTab]?.includes(f)) { const b = $(".feat-status"); if (b) b.replaceWith(featStatusBox(S.rightTab)); }
+}
+async function repairFeature(f) {
+  const g = FEAT_GROUP[f];
+  toast("Đang kiểm tra tệp mô hình…", 4000);
+  try { await api("/api/models/repair", { json: { groups: [g] } }); } catch {}
+  for (const k in FEAT_GROUP) if (FEAT_GROUP[k] === g) delete S.checks[k];
+  await refreshModels();
+  await downloadModels(g);  // tải phần thiếu/hỏng; xong thì khởi động lại app
+  renderTools();
+}
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
 /* ------------------------------------------------------------------ tải mô hình AI */
 const gb = (b) => b ? (b / 1e9 >= 1 ? (b / 1e9).toFixed(1).replace(".", ",") + "GB" : Math.round(b / 1e6) + "MB") : "";
 async function refreshModels() { try { S.models = await (await api("/api/models")).json(); } catch {} return S.models; }

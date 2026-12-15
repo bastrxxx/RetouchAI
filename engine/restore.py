@@ -175,10 +175,22 @@ def restore_faces_cf(rgb_u8: np.ndarray, faces, fidelity: float = 0.5, amount: f
         back = cv2.warpAffine(r, Mr, dsize, flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT_101)
         mk = cv2.warpAffine(base_mask, Mr, dsize, flags=cv2.INTER_LINEAR)[..., None]
         roi = out[y0:y1, x0:x1]
+        # Giữ chi tiết thật của ảnh gốc (lỗ chân lông, sợi tóc, râu) mà CodeFormer làm mịn mất:
+        # - mặt lớn hơn 512px: mọi chi tiết mịn hơn độ phân giải của CodeFormer lấy từ ảnh gốc
+        # - ảnh gốc càng nét so với kết quả CodeFormer thì giữ lại càng nhiều chi tiết gốc
+        sharp_src = float(cv2.Laplacian(cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY), cv2.CV_32F).var())
+        sharp_cf = float(cv2.Laplacian(cv2.cvtColor(r, cv2.COLOR_RGB2GRAY), cv2.CV_32F).var()) + 1e-8
+        keep = float(np.clip(sharp_src / sharp_cf, 0, 1)) ** 0.5  # 0 = ảnh gốc mờ hẳn .. 1 = ảnh gốc nét như kết quả
+        sd = max(1.0, 1.1 * size / 512)
+        hf = roi - cv2.GaussianBlur(roi, (0, 0), sd)
         if size > 560:
-            # mặt lớn hơn 512px: CodeFormer cho cấu trúc (độ phân giải 512), giữ chi tiết mịn hơn của ảnh gốc
-            sd = 0.6 * size / 512
-            back = cv2.GaussianBlur(back, (0, 0), sd) + (roi - cv2.GaussianBlur(roi, (0, 0), sd))
+            back = cv2.GaussianBlur(back, (0, 0), sd) + hf
+        else:
+            back = back + hf * keep * 0.7
+        if keep > 0.5:  # ảnh gốc đã khá nét: lấy thêm dải chi tiết trung bình của ảnh gốc
+            sd2 = 2.5 * max(1.0, size / 512)
+            mid = (roi - cv2.GaussianBlur(roi, (0, 0), sd2)) - (back - cv2.GaussianBlur(back, (0, 0), sd2))
+            back = back + mid * (keep - 0.5) * 1.2
         a = mk * amount
         out[y0:y1, x0:x1] = roi * (1 - a) + back * a
         if progress:

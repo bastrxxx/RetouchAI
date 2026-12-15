@@ -104,6 +104,21 @@ def main():
         ok = st == 200
         bad += not ok
         print(f"{'OK ' if ok else 'LỖI'} {name}: HTTP {st} ({time.time() - t:.1f}s)" + ("" if ok else "\n" + b.decode("utf-8", "replace")[:4000]), flush=True)
+    # Kiểm tra tình trạng từng tính năng (dòng trạng thái trong mỗi tab)
+    feats = {"core": ["background", "remove", "upscale"], "codeformer": ["codeformer"], "maxim": ["maxim"],
+             "color": ["color"], "relight": ["relight"]}
+    for g in groups:
+        for f in feats.get(g, []):
+            with urllib.request.urlopen(f"{base}/api/check/{f}") as r:
+                c = json.loads(r.read())
+            bad += not c["ok"]
+            print(f"{'OK ' if c['ok'] else 'LỖI'} kiểm tra {f}: {c.get('error') or 'sẵn sàng'} ({c.get('seconds')}s)", flush=True)
+    # SeedVR2: mô hình 7GB không tải trong bài thử, nhưng mã nguồn phải nạp được
+    from engine import health as H
+    try:
+        H._seedvr2(); print("OK  mã SeedVR2 nạp được", flush=True)
+    except Exception as e:
+        bad += 1; print("LỖI mã SeedVR2:", e, flush=True)
     return 1 if bad else 0
 
 

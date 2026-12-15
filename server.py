@@ -469,6 +469,26 @@ def models_download(r: DlReq):
     return {"started": ok}
 
 
+@app.get("/api/check/{feature}")
+def feature_check(feature: str, force: int = 0):
+    """Tính năng AI có chạy được không (tệp mô hình đủ + chạy thử trên ảnh nhỏ)."""
+    from engine import health as H
+    return H.check(feature, bool(force))
+
+
+@app.post("/api/models/repair")
+def models_repair(r: DlReq):
+    """Kiểm tra SHA-256, xoá tệp mô hình hỏng; giao diện tải lại phần thiếu ngay sau đó."""
+    from engine import health as H
+    from engine import models_dl as DL
+    out = {}
+    for g in r.groups:
+        if g in DL.GROUPS:
+            out[g] = H.verify_group(g, delete_bad=True)
+            H.clear(g)
+    return {"bad": out}
+
+
 def _warm_after_download():
     from engine import models_dl as DL
     while DL.STATE["running"]:

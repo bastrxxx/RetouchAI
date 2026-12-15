@@ -301,3 +301,17 @@ select { width: 100%; height: 32px; border: 0; border-radius: var(--r-sm); backg
 .sb > .btn.full + .btn.full, .sb > .field-row + .ctl { margin-top: 6px; }
 .sb .seg.full { margin-bottom: 8px; }
 .sb .bg-thumb { margin-bottom: 8px; }
+
+/* trạng thái tính năng AI */
+.feat-status { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 4px; }
+.fs-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 8px; font-size: 12px; line-height: 1.45; color: var(--muted, #9aa0aa); }
+.fs-row i { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; background: #777; }
+.fs-row span { flex: 1; min-width: 0; word-break: break-word; }
+.fs-row.ok i { background: #3fb950; }
+.fs-row.wait i { background: #d29922; animation: fsPulse 1s infinite alternate; }
+.fs-row.bad { background: rgba(248, 81, 73, .08); border: 1px solid rgba(248, 81, 73, .35); border-radius: 8px; padding: 8px 10px; color: #e6e6e6; }
+.fs-row.bad i { background: #f85149; }
+.fs-btns { display: flex; gap: 6px; width: 100%; padding-left: 14px; }
+.fs-btns button { padding: 5px 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.06); color: inherit; cursor: pointer; font-size: 12px; }
+.fs-btns .fs-fix { background: #3b6cf6; border-color: #3b6cf6; color: #fff; }
+@keyframes fsPulse { to { opacity: .35; } }
