@@ -24,13 +24,13 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 from engine import paths as PATHS
 DATA_DIR = PATHS.DATA_DIR
 PRESETS_FILE = os.path.join(DATA_DIR, "presets.json")
-DEFAULT_EXPORT = os.path.expanduser("~/Pictures/RetouchAI")
+DEFAULT_EXPORT = os.path.expanduser("~/Pictures/V-Creative")
 PREVIEW_SIDE = 1600
 THUMB_SIDE = 240
 RAW_EXT = {".cr2", ".cr3", ".nef", ".arw", ".dng", ".raf", ".orf", ".rw2", ".pef", ".srw"}
 
 os.makedirs(DATA_DIR, exist_ok=True)
-app = FastAPI(title="RetouchAI")
+app = FastAPI(title="V-Creative")
 
 
 @app.exception_handler(Exception)

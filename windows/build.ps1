@@ -1,7 +1,7 @@
 ﻿# Đóng gói bộ cài RetouchAI cho Windows. Chạy trên máy Windows có Inno Setup 6:
 #   winget install JRSoftware.InnoSetup      (hoặc tải tại jrsoftware.org)
 #   powershell -ExecutionPolicy Bypass -File windows\build.ps1
-# Kết quả: dist\RetouchAI-Setup-1.1.6.exe (~20MB)
+# Kết quả: dist\V-Creative-Setup-1.2.0.exe (~20MB)
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 $UvVersion = "0.13.8"

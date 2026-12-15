@@ -61,7 +61,7 @@ def _branding():
     if sys.platform == "win32":
         try:  # icon riêng trên thanh taskbar thay vì icon Python
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RetouchAI.App")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VCreative.App")
         except Exception:
             pass
         return
@@ -71,7 +71,7 @@ def _branding():
         from AppKit import NSApplication, NSImage
         from Foundation import NSBundle
 
-        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = "RetouchAI"
+        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = "V-Creative"
         icns = os.path.abspath(os.path.join(ROOT, "..", "AppIcon.icns"))
         if os.path.exists(icns):
             NSApplication.sharedApplication().setApplicationIconImage_(NSImage.alloc().initWithContentsOfFile_(icns))
@@ -122,13 +122,13 @@ def _data_dir():
 
 
 def _focus_existing():
-    """Đưa cửa sổ RetouchAI đang mở lên trước."""
+    """Đưa cửa sổ V-Creative đang mở lên trước."""
     if sys.platform != "win32":
         return
     try:
         import ctypes
         u = ctypes.windll.user32
-        hwnd = u.FindWindowW(None, "RetouchAI")
+        hwnd = u.FindWindowW(None, "V-Creative")
         if hwnd:
             u.ShowWindow(hwnd, 9)  # SW_RESTORE
             u.SetForegroundWindow(hwnd)
@@ -151,7 +151,7 @@ def restart():
 
 def main():
     if "--serve" not in sys.argv and not _single_instance(wait=20 if "--restarted" in sys.argv else 0):
-        print("RetouchAI đang mở: chuyển sang cửa sổ đang chạy.", flush=True)
+        print("V-Creative đang mở: chuyển sang cửa sổ đang chạy.", flush=True)
         _focus_existing()
         return
     port = free_port(7870 if "--serve" in sys.argv else 7860)
@@ -173,7 +173,7 @@ def main():
     import webview
     _branding()
     icon = os.path.join(ROOT, "RetouchAI.ico")
-    webview.create_window("RetouchAI", url, js_api=NativeApi(), width=1440, height=900,
+    webview.create_window("V-Creative", url, js_api=NativeApi(), width=1440, height=900,
                           min_size=(1100, 680), background_color="#0f1013", text_select=False)
     webview.start(icon=icon if os.path.exists(icon) else None)
     os._exit(0)

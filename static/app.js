@@ -624,7 +624,7 @@ function downloadModels(group) {
     const info = S.models.groups[group], m = $("#dlModal"), req = group === "core";
     $("#dlTitle").textContent = req ? "Chuẩn bị lần đầu: tải mô hình AI" : `Tải thêm: ${info.label}`;
     $("#dlDesc").textContent = req
-      ? `RetouchAI cần tải ${gb(info.missing)} mô hình AI (chỉ một lần). Có thể đóng app giữa chừng, lần sau sẽ tải tiếp.`
+      ? `V-Creative cần tải ${gb(info.missing)} mô hình AI (chỉ một lần). Có thể đóng app giữa chừng, lần sau sẽ tải tiếp.`
       : `Cần tải ${gb(info.missing)} (chỉ một lần). Bạn vẫn dùng app bình thường trong lúc tải.`;
     $("#dlHide").hidden = req; $("#dlRetry").hidden = true; $("#dlStatus").textContent = "Đang kết nối…";
     $("#dlProgress i").style.width = "0"; $("#dlBytes").textContent = ""; $("#dlSpeed").textContent = "";
@@ -669,7 +669,7 @@ function downloadModels(group) {
 // Tải xong mô hình -> khởi động lại app để nạp mô hình mới (hỏi trước nếu đang có ảnh mở)
 async function restartAfterDownload(label) {
   if (!hasNative()) return false;  // chạy trên trình duyệt (phát triển): không khởi động lại
-  if (S.images && S.images.length && !confirm(`Đã tải xong ${label}. Khởi động lại RetouchAI để dùng ngay?\n(Ảnh đang mở sẽ phải mở lại; chọn Huỷ để tiếp tục làm việc.)`)) return false;
+  if (S.images && S.images.length && !confirm(`Đã tải xong ${label}. Khởi động lại V-Creative để dùng ngay?\n(Ảnh đang mở sẽ phải mở lại; chọn Huỷ để tiếp tục làm việc.)`)) return false;
   toast(`Đã tải xong ${label}. Đang khởi động lại…`, 10000);
   try { const r = await (await api("/api/restart", { json: {} })).json(); return !!r.ok; } catch { return false; }
 }

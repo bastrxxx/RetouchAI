@@ -1,18 +1,19 @@
-﻿; Bộ cài online RetouchAI cho Windows 10/11 (64-bit) — Inno Setup 6.
+﻿; Bộ cài online V-Creative (trước đây là RetouchAI) cho Windows 10/11 (64-bit) — Inno Setup 6.
 ; Bộ cài chỉ chứa mã app + uv.exe (~15MB). Khi cài: tải Python + thư viện (setup_env.ps1).
 ; Khi mở app lần đầu: tải mô hình AI từ Hugging Face (kiểm tra SHA-256, tải tiếp khi mất mạng).
 ; Biên dịch: chạy windows\build.ps1 (tự tải uv.exe và gói tiếng Việt rồi gọi ISCC).
 
-#define AppName "RetouchAI"
-#define AppVersion "1.1.6"
+#define AppName "V-Creative"
+#define AppVersion "1.2.0"
 #define Src ".."
 
 [Setup]
 AppId={{21AF0B56-B77E-49B5-A5CC-6DA467D0160B}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=RetouchAI
-DefaultDirName={localappdata}\Programs\{#AppName}
+AppPublisher=V-Creative
+; giữ thư mục cũ "RetouchAI" để cập nhật đè dùng lại thư viện/mô hình
+DefaultDirName={localappdata}\Programs\RetouchAI
 DefaultGroupName={#AppName}
 ; cài cho người dùng hiện tại: không cần quyền quản trị, không hỏi UAC
 PrivilegesRequired=lowest
@@ -20,7 +21,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir=..\dist
-OutputBaseFilename=RetouchAI-Setup-{#AppVersion}
+OutputBaseFilename=V-Creative-Setup-{#AppVersion}
 SetupIconFile=..\RetouchAI.ico
 UninstallDisplayIcon={app}\RetouchAI.ico
 Compression=lzma2/ultra64
@@ -52,13 +53,19 @@ Source: "{#Src}\windows\selftest.py"; DestDir: "{app}\windows"; Flags: ignorever
 Source: "{#Src}\windows\requirements-win.txt"; DestDir: "{app}\windows"; Flags: ignoreversion
 Source: "{#Src}\windows\tools\uv.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 
+[InstallDelete]
+; lối tắt tên cũ (RetouchAI) của các bản trước
+Type: files; Name: "{autoprograms}\RetouchAI.lnk"
+Type: files; Name: "{autodesktop}\RetouchAI.lnk"
+Type: files; Name: "{autoprograms}\Sửa lỗi cài đặt RetouchAI.lnk"
+
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-X utf8 ""{app}\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\RetouchAI.ico"; AppUserModelID: "RetouchAI.App"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-X utf8 ""{app}\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\RetouchAI.ico"; AppUserModelID: "RetouchAI.App"; Tasks: desktopicon
-Name: "{autoprograms}\Sửa lỗi cài đặt RetouchAI"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\windows\setup_env.ps1"" -AppDir ""{app}"""; WorkingDir: "{app}"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-X utf8 ""{app}\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\RetouchAI.ico"; AppUserModelID: "VCreative.App"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-X utf8 ""{app}\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\RetouchAI.ico"; AppUserModelID: "VCreative.App"; Tasks: desktopicon
+Name: "{autoprograms}\Sửa lỗi cài đặt V-Creative"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\windows\setup_env.ps1"" -AppDir ""{app}"""; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-X utf8 ""{app}\desktop.py"""; WorkingDir: "{app}"; Description: "Mở RetouchAI"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\.venv\Scripts\pythonw.exe"; Parameters: "-X utf8 ""{app}\desktop.py"""; WorkingDir: "{app}"; Description: "Mở V-Creative"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"
@@ -137,7 +144,7 @@ begin
         '" -AppDir "' + ExpandConstant('{app}') + '" -Quiet',
         ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code, @OnSetupLog) or (Code <> 0) then
       SuppressibleMsgBox('Chưa cài xong thư viện.' + #13#10 +
-             'Hãy kiểm tra Internet rồi mở "Sửa lỗi cài đặt RetouchAI" trong menu Start để chạy lại.' + #13#10#13#10 +
+             'Hãy kiểm tra Internet rồi mở "Sửa lỗi cài đặt V-Creative" trong menu Start để chạy lại.' + #13#10#13#10 +
              'Chi tiết (gửi phần này nếu cần hỗ trợ):' + #13#10 +
              LogTail(ExpandConstant('{app}\setup_env.log'), 12) + #13#10 +
              'Nhật ký đầy đủ: ' + ExpandConstant('{app}\setup_env.log'), mbError, MB_OK, IDOK);

@@ -4,7 +4,7 @@
 param([string]$AppDir = (Split-Path -Parent $PSScriptRoot), [switch]$Quiet)
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-try { $Host.UI.RawUI.WindowTitle = "RetouchAI - Đang cài thư viện" } catch {}
+try { $Host.UI.RawUI.WindowTitle = "V-Creative - Đang cài thư viện" } catch {}
 
 $uv = Join-Path $AppDir "tools\uv.exe"
 $venv = Join-Path $AppDir ".venv"
@@ -205,14 +205,14 @@ foreach ($b in $backends) {
 if (-not $ok) {
     # Cập nhật: tải phần mới thất bại nhưng thư viện cũ vẫn chạy -> vẫn dùng được, không báo lỗi
     if ($venvOk -and ((Run $py $checkArgs) -eq 0)) {
-        Log ""; Log "Chưa tải được thư viện mới (mạng?). Vẫn dùng thư viện cũ; tính năng mới có thể chưa chạy. Khi có mạng, mở 'Sửa lỗi cài đặt RetouchAI' để cài nốt." "Yellow"
+        Log ""; Log "Chưa tải được thư viện mới (mạng?). Vẫn dùng thư viện cũ; tính năng mới có thể chưa chạy. Khi có mạng, mở 'Sửa lỗi cài đặt V-Creative' để cài nốt." "Yellow"
         Progress 100 done "partial"
         $logw.Close()
         exit 0
     }
-    Fail "Cài thư viện thất bại. Kiểm tra Internet rồi mở 'Sửa lỗi cài đặt RetouchAI' trong menu Start."
+    Fail "Cài thư viện thất bại. Kiểm tra Internet rồi mở 'Sửa lỗi cài đặt V-Creative' trong menu Start."
 }
-if ($nvidia -and $used -eq "cpu") { Log "Chú ý: đã phải dùng PyTorch bản CPU. Hãy cập nhật driver NVIDIA rồi chạy 'Sửa lỗi cài đặt RetouchAI' để dùng GPU." "Yellow" }
+if ($nvidia -and $used -eq "cpu") { Log "Chú ý: đã phải dùng PyTorch bản CPU. Hãy cập nhật driver NVIDIA rồi chạy 'Sửa lỗi cài đặt V-Creative' để dùng GPU." "Yellow" }
 
 Progress 93 check ""
 Step "Kiểm tra"
@@ -222,7 +222,7 @@ Save-Stamp $used
 
 # Dọn bộ nhớ đệm tải về (~2-3GB) để tiết kiệm ổ đĩa
 Run $uv @("cache", "clean") | Out-Null
-Log ""; Log "Xong. Mở RetouchAI; mô hình AI nào còn thiếu sẽ được tải khi cần, mô hình đã có được dùng lại." "Green"
+Log ""; Log "Xong. Mở V-Creative; mô hình AI nào còn thiếu sẽ được tải khi cần, mô hình đã có được dùng lại." "Green"
 Get-ChildItem $AppDir -Directory -Filter ".venv-old-*" -ErrorAction SilentlyContinue | ForEach-Object { cmd /c "rd /s /q `"\\?\$($_.FullName)`"" 2>$null }
 Progress 100 done $(if ($nvidia -and $used -eq "cpu") { "cpu-fallback" } else { "" })
 $logw.Close()
