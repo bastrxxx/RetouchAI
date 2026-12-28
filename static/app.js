@@ -84,10 +84,14 @@ async function api(path, opts = {}) {
   const o = { ...opts };
   if (o.json !== undefined) { o.method = o.method || "POST"; o.headers = { "Content-Type": "application/json" }; o.body = JSON.stringify(o.json); delete o.json; }
   const r = await fetch(path, o);
+  if (r.status === 401) { showLogin(); throw new Error("Cần đăng nhập"); }
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   return r;
 }
-const hasNative = () => !!(window.pywebview && window.pywebview.api);
+// Trang do máy chủ riêng phục vụ thì "tệp trên máy" là tệp của máy chủ: không dùng hộp thoại hệ điều hành
+const hasNative = () => !S.cfg.remote && !!(window.pywebview && window.pywebview.api);
+const errText = (e) => { const t = String(e.message || e).replace(/^\d{3} /, ""); try { return JSON.parse(t).detail || t; } catch { return t; } };
+const TOUCH = matchMedia("(pointer: coarse)").matches;
 
 function toast(msg, ms = 2400) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
@@ -110,6 +114,18 @@ async function importDialog() {
 async function importFiles(files) {
   files = [...files].filter((f) => f.size);
   if (!files.length) return;
+  if (S.cfg.remote) {  // gửi từng ảnh lên máy chủ: thấy tiến độ, mạng chập chờn không mất cả loạt
+    for (let i = 0; i < files.length; i++) {
+      busy(true, `Đang gửi ảnh ${i + 1}/${files.length} lên máy chủ`, 0);
+      if (files[i].size > S.cfg.max_upload - 1e4) { toast(`${files[i].name}: tệp quá lớn`, 4000); continue; }
+      const fd = new FormData(); fd.append("files", files[i]);
+      try {
+        const list = await (await api("/api/import", { method: "POST", body: fd })).json();
+        addImages(list); if (list[0]?.error) toast(list[0].error, 5000);
+      } catch (e) { toast("Lỗi gửi ảnh: " + errText(e), 5000); break; }
+    }
+    return busy(false);
+  }
   busy(true, `Đang nhập ${files.length} ảnh`);
   const fd = new FormData(); files.forEach((f) => fd.append("files", f));
   try { addImages(await (await api("/api/import", { method: "POST", body: fd })).json()); }
@@ -587,6 +603,7 @@ function featStatusBox(tab) {
       } else {
         row.classList.add("bad");
         row.innerHTML = `<i></i><span><b>${c.label}: chưa chạy được.</b> ${esc(c.error || "")}</span><div class="fs-btns"><button class="fs-fix">Tải lại</button><button class="fs-re">Kiểm tra lại</button></div>`;
+        if (S.cfg.remote) { row.querySelector(".fs-btns").remove(); box.appendChild(row); continue; }
         row.querySelector(".fs-fix").onclick = () => repairFeature(f);
         row.querySelector(".fs-re").onclick = () => runCheck(f, true, draw);
       }
@@ -619,6 +636,7 @@ const gb = (b) => b ? (b / 1e9 >= 1 ? (b / 1e9).toFixed(1).replace(".", ",") + "
 async function refreshModels() { try { S.models = await (await api("/api/models")).json(); } catch {} return S.models; }
 const modelsHave = (g) => !S.models || !!S.models.groups?.[g]?.installed;
 function downloadModels(group) {
+  if (S.cfg.remote) { toast("Máy chủ chưa tải mô hình này. Hãy nhờ người quản lý máy chủ tải.", 4500); return Promise.resolve(false); }
   // Promise<boolean>: true khi tải xong; nhóm "core" bắt buộc (không ẩn được)
   return new Promise(async (resolve) => {
     const info = S.models.groups[group], m = $("#dlModal"), req = group === "core";
@@ -768,7 +786,7 @@ async function upPreview() {
     await Promise.all([$("#upBefore").decode(), $("#upAfter").decode()]).catch(() => {});
     $("#upInfo").textContent = `Vùng ${d.src} px → ${d.size} px · ${d.model === "diffusion" ? "SeedVR2 tạo chi tiết" : d.model === "clean" ? "DAT2 ảnh sạch" : "DAT2 ảnh nén/nhiễu"} · ${(d.ms / 1000).toFixed(1)} giây. Kéo trên ảnh để so sánh.`
       + (im.w > 1600 || im.h > 1600 ? " (Ảnh lớn: xem thử trên ảnh gốc chưa chỉnh.)" : "");
-  } catch (e) { $("#upInfo").textContent = "Lỗi: " + e.message; }
+  } catch (e) { $("#upInfo").textContent = "Lỗi: " + errText(e); }
   box.classList.remove("loading");
   const setP = (p) => { $("#upAfterWrap").style.clipPath = `inset(0 0 0 ${p}%)`; $("#upLine").style.left = p + "%"; };
   setP(50);
@@ -810,7 +828,8 @@ function renderRestoreTools(body, st) {
   // --- CodeFormer
   const [s1, b1] = section("Phục hồi khuôn mặt (CodeFormer)",
     "AI vẽ lại mắt, mi, môi, da cho khuôn mặt mờ, vỡ, ảnh cũ hay ảnh chụp điện thoại. <b>Giống người thật</b> cao thì giữ đúng đường nét; thấp thì nét và đẹp hơn nhưng có thể hơi khác. Lần đầu mỗi ảnh mất vài giây.");
-  if (!ai.codeformer) b1.appendChild(dlButton("codeformer", "Tải CodeFormer"));
+  if (ai.codeformer_off) b1.insertAdjacentHTML("beforeend", '<p class="hint">Người quản lý máy chủ chưa bật CodeFormer cho thành viên (giấy phép chỉ cho dùng phi thương mại).</p>');
+  else if (!ai.codeformer) b1.appendChild(dlButton("codeformer", "Tải CodeFormer"));
   else {
     b1.appendChild(sliderRow("Mức phục hồi", pct(st.cf_amount), 0, 100, 1, (v) => { st.cf_amount = v / 100; scheduleRender(200); }, (v) => commit(`CodeFormer ${v}`)));
     b1.appendChild(sliderRow("Giống người thật", pct(st.cf_fidelity ?? 0.6), 0, 100, 1, (v) => { st.cf_fidelity = v / 100; }, (v) => { commit(`Độ giống người thật ${v}`); scheduleRender(0); }, null, 60));
@@ -937,6 +956,8 @@ function renderLightTools(body, st) {
       for (;;) {
         const j = await (await api(`/api/job/${job}`)).json();
         prog.querySelector("i").style.width = (j.pct || 0) * 100 + "%";
+        if (j.stage === "queue" && j.ahead) msg.textContent = `Đang chờ máy chủ: còn ${j.ahead} việc phía trước…`;
+        if (j.stage === "alpha") msg.textContent = "Đang tách chủ thể…";
         if (j.stage === "relight") msg.textContent = `AI đang dựng ánh sáng… ${Math.round((j.pct || 0) * 100)}%`;
         if (j.finished) {
           if (j.errors.length) throw new Error(j.errors[0]);
@@ -1064,7 +1085,9 @@ async function doRender() {
     if (old) setTimeout(() => URL.revokeObjectURL(old), 1500);
     busy(false);
   } catch (e) {
-    if (e.name !== "AbortError") { busy(false); clearPaint(); S.healPending = false; toast("Lỗi xử lý: " + e.message.slice(0, 140)); }
+    if (seq !== renderSeq) return;
+    if (e.message.startsWith("409")) return busy(false);
+    if (e.name !== "AbortError") { busy(false); clearPaint(); S.healPending = false; toast("Lỗi xử lý: " + errText(e).slice(0, 160)); }
   }
 }
 async function renderOther(im) {
@@ -1136,7 +1159,22 @@ function initCanvas() {
     ctx.lineWidth = S.brush.size; ctx.lineCap = ctx.lineJoin = "round";
     ctx.beginPath(); ctx.moveTo(a[0] * im.pw, a[1] * im.ph); ctx.lineTo(b[0] * im.pw, b[1] * im.ph); ctx.stroke();
   };
+  // hai ngón tay = phóng to / thu nhỏ và kéo ảnh
+  const fingers = new Map(); let pinch = null;
+  const pinchInfo = () => {
+    const [a, b] = [...fingers.values()], r = stage.getBoundingClientRect();
+    return { d: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+  };
   stage.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") {
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.size === 2 && cur()) {
+        if (stroke) { stroke = null; S.painting = false; clearPaint(); }
+        pan = null; splitDrag = false; cursorEl.hidden = true; pinch = pinchInfo();
+        fingers.forEach((_, id) => { try { stage.setPointerCapture(id); } catch {} });
+      }
+      if (fingers.size > 1) return;
+    }
     if (e.target.closest(".split-line")) { splitDrag = true; stage.setPointerCapture(e.pointerId); return; }
     if (S.brush.mode && !S.space && e.button === 0 && cur()) {
       const im = cur(), p = toImg(e);
@@ -1147,6 +1185,14 @@ function initCanvas() {
     pan = { x: e.clientX - S.tx, y: e.clientY - S.ty }; stage.classList.add("panning"); stage.setPointerCapture(e.pointerId);
   });
   stage.addEventListener("pointermove", (e) => {
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch) {
+      if (fingers.size < 2) return;
+      const n = pinchInfo(), max = 16 * (cur().w / cur().pw);
+      const ns = Math.min(max, S.scale * (n.d / pinch.d));
+      S.tx += n.x - pinch.x; S.ty += n.y - pinch.y;
+      setZoom(Math.max(fitScale() * 0.7, ns), n.x, n.y); pinch = n; return;
+    }
     if (splitDrag) {
       const r = $("#frame").getBoundingClientRect();
       S.split = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
@@ -1161,7 +1207,12 @@ function initCanvas() {
     if (pan) { S.tx = e.clientX - pan.x; S.ty = e.clientY - pan.y; applyTransform(); }
   });
   stage.addEventListener("pointerleave", () => { if (!stroke) cursorEl.hidden = true; });
-  const end = () => {
+  const end = (e) => {
+    fingers.delete(e.pointerId);
+    if (pinch) {
+      if (!fingers.size) { pinch = null; if (S.scale <= fitScale() * 1.02) setZoom("fit"); }
+      return;
+    }
     if (stroke) {
       const st = settings(), s2 = stroke; stroke = null; S.painting = false;
       s2.p = s2.p.map(([x, y]) => [+x.toFixed(5), +y.toFixed(5)]);
@@ -1294,6 +1345,7 @@ const EX = { scope: "current", format: "jpg" };
 function openExport() {
   if (!cur()) return;
   $("#exFolder").value = $("#exFolder").value || S.cfg.default_export;
+  $("#exFolderRow").hidden = !!S.cfg.remote; $("#exDownload").hidden = true;
   $("#exProgress").hidden = true; $("#exStatus").textContent = ""; $("#exReveal").hidden = true; $("#exGo").disabled = false;
   $$("#exScope button")[1].disabled = S.sel.size < 2;
   if (EX.scope === "selected" && S.sel.size < 2) EX.scope = "current";
@@ -1309,16 +1361,32 @@ async function doExport() {
   const req = { items, format: EX.format, quality: +$("#exQuality").value, long_side: +$("#exSize").value, folder: $("#exFolder").value };
   $("#exGo").disabled = true; $("#exProgress").hidden = false; $("#exProgress i").style.width = "0";
   $("#exStatus").textContent = `Đang xuất 0/${items.length}…`;
-  const { job } = await (await api("/api/export", { json: req })).json();
+  $("#exDownload").hidden = true;
+  const failed = (e) => { $("#exGo").disabled = false; $("#exStatus").textContent = "Lỗi xuất ảnh: " + errText(e); };
+  let job, miss = 0;
+  try { job = (await (await api("/api/export", { json: req })).json()).job; } catch (e) { return failed(e); }
   const poll = async () => {
-    const j = await (await api(`/api/export/${job}`)).json();
+    let j;
+    try { j = await (await api(`/api/export/${job}`)).json(); miss = 0; }
+    catch (e) { return ++miss > 20 || /^4\d\d/.test(e.message) ? failed(e) : setTimeout(poll, 1500); }  // mất mạng thoáng qua: thử lại
     const frac = j.stage === "upscale" ? j.pct : 0;
     $("#exProgress i").style.width = ((j.done + frac) / j.total) * 100 + "%";
     $("#exStatus").textContent = j.stage === "upscale" && !j.finished
       ? `Ảnh ${j.done + 1}/${j.total}: đang upscale AI ${Math.round(j.pct * 100)}%…`
+      : j.stage === "queue" && j.ahead ? `Đang chờ: còn ${j.ahead} việc phía trước (đã xuất ${j.done}/${j.total})…`
       : `Đang xuất ${j.done}/${j.total}…`;
     if (!j.finished) return setTimeout(poll, 400);
     $("#exGo").disabled = false;
+    if (S.cfg.remote) {
+      const n = j.files.length, a = $("#exDownload");
+      $("#exStatus").textContent = `Đã xuất ${n} ảnh. Tệp được giữ trên máy chủ 1 giờ để tải về.` + (j.errors.length ? ` Lỗi: ${j.errors.join("; ")}` : "");
+      if (n) {
+        a.href = n > 1 ? `/api/export/${job}/zip` : `/api/export/${job}/file/0`; a.download = n > 1 ? "V-Creative.zip" : j.files[0];
+        a.textContent = n > 1 ? `Tải về ${n} ảnh (ZIP)` : "Tải ảnh về"; a.hidden = false;
+        if (!TOUCH) a.click();
+      }
+      return;
+    }
     $("#exStatus").textContent = `Đã xuất ${j.files.length} ảnh vào ${j.folder}` + (j.errors.length ? ` · ${j.errors.length} lỗi` : "");
     $("#exReveal").hidden = !j.files.length;
     $("#exReveal").onclick = () => api("/api/reveal", { json: { paths: [j.folder] } });
@@ -1326,15 +1394,133 @@ async function doExport() {
   poll();
 }
 
+/* ------------------------------------------------------------------ nơi xử lý: máy này / máy chủ riêng */
+const homeUrl = () => { const p = sessionStorage.getItem("vcHome"); return p ? `http://127.0.0.1:${p}/` : ""; };
+function goServer(url) { location.href = `${url}/#home=${location.port}`; }
+function goHome() { location.href = homeUrl() + "#local"; }
+function initPlace() {
+  const m = /^#home=(\d{2,5})$/.exec(location.hash);  // mở từ cửa sổ app: nhớ đường quay về
+  if (m) { sessionStorage.setItem("vcHome", m[1]); history.replaceState(null, "", "/"); }
+  $("#loginHome").onclick = goHome;
+  $("#placeBtn").onclick = openPlace;
+  $("#loginForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const err = $("#loginErr"), go = $("#loginGo"); err.hidden = true; go.disabled = true;
+    try { await api("/api/login", { json: { name: $("#loginName").value, password: $("#loginPw").value } }); location.reload(); }
+    catch (x) { err.textContent = errText(x); err.hidden = false; go.disabled = false; $("#loginPw").select(); }
+  };
+}
+function showLogin() { $("#login").hidden = false; $("#loginHome").hidden = !homeUrl(); if (!TOUCH) $("#loginName").focus(); }
+function updatePlace() {
+  const c = S.cfg, b = $("#placeBtn");
+  $("#placeLabel").textContent = c.remote ? "Máy chủ riêng" : "Máy này";
+  b.classList.toggle("live", !!(c.remote || c.sharing));
+  b.title = c.remote ? `Đang xử lý trên máy chủ ${location.host}` : c.sharing ? "Đang cho nhóm dùng máy này" : "Chọn nơi xử lý ảnh";
+}
+async function autoPlace() {
+  // Lần trước chọn máy chủ: tự chuyển sang; máy chủ tắt thì dùng máy này
+  const c = S.cfg;
+  if (c.remote || !c.place) return false;
+  if (location.hash === "#local") {
+    history.replaceState(null, "", "/"); c.place.use = false;
+    await api("/api/place", { json: { use: false } }).catch(() => {}); return false;
+  }
+  if (!c.place.use) return false;
+  busy(true, "Đang kết nối máy chủ riêng…", 0);
+  try { await api("/api/place", { json: { use: true } }); goServer(c.place.url); return true; }
+  catch { toast("Không kết nối được máy chủ riêng, đang dùng máy này.", 5000); }
+  busy(false); return false;
+}
+async function openPlace() {
+  $("#placeModal").hidden = false;
+  S.cfg.remote ? drawPlaceRemote() : await drawPlaceLocal();
+}
+const leaveOk = () => !S.images.length || confirm("Ảnh đang mở sẽ phải nhập lại sau khi đổi nơi xử lý. Tiếp tục?");
+function drawPlaceRemote() {
+  const b = $("#placeBody");
+  b.innerHTML = `<p class="muted">Ảnh đang được xử lý trên máy chủ <b class="host"></b>, tài khoản <b class="who"></b>.</p>
+    <p class="hint">Thành viên khác không thấy ảnh của bạn. Ảnh bị xoá khỏi máy chủ khi bạn gỡ ảnh hoặc sau 2 giờ không dùng; ảnh đã xuất được giữ 1 giờ.</p>
+    <div class="row-btns"><button class="btn" id="plOut">Đăng xuất</button><button class="btn primary" id="plHome">Dùng máy này</button></div>`;
+  b.querySelector(".host").textContent = location.host; b.querySelector(".who").textContent = S.cfg.user;
+  $("#plHome").hidden = !homeUrl();
+  $("#plHome").onclick = () => leaveOk() && goHome();
+  $("#plOut").onclick = async () => { if (!leaveOk()) return; try { await api("/api/logout", { json: {} }); } catch {} location.reload(); };
+}
+async function drawPlaceLocal(secret) {
+  const b = $("#placeBody"), s = await (await api("/api/share")).json(), pl = S.cfg.place;
+  S.cfg.sharing = s.running; updatePlace();
+  b.innerHTML = `<p class="muted small">Đang xử lý trên <b>máy này</b>. Nếu máy yếu, bạn có thể chuyển sang máy chủ riêng của nhóm.</p>
+    <label class="field"><span>Địa chỉ máy chủ riêng</span><div class="folder-row"><input id="plUrl" placeholder="192.168.1.10:8765" spellcheck="false" autocapitalize="off"><button class="btn primary" id="plGo">Kết nối</button></div></label>
+    <p class="err small" id="plErr" hidden></p>
+    <hr><label class="check big"><input type="checkbox" id="shOn"> <b>Cho nhóm dùng máy này làm máy chủ</b></label>
+    <p class="hint">Máy khác và điện thoại mở địa chỉ bên dưới bằng trình duyệt. Máy này phải bật, không ngủ và đang mở V-Creative.</p>
+    <p class="err small" id="shErr" hidden></p><div id="shMore" hidden>
+      <div class="group-title">Địa chỉ truy cập</div><div id="shAddr"></div>
+      <div class="group-title">Thành viên</div><div class="preset-list" id="shUsers"></div>
+      <div id="shSecret" class="secret" hidden></div>
+      <div class="folder-row" style="margin-top:8px"><input id="shName" placeholder="Tên thành viên" maxlength="40" spellcheck="false"><button class="btn" id="shAdd">Thêm</button></div>
+      <label class="check"><input type="checkbox" id="shCf"> Cho thành viên dùng CodeFormer (chỉ khi dùng phi thương mại)</label></div>`;
+  $("#plUrl").value = pl?.url || "";
+  const fail = (id) => (e) => { const x = $(id); x.textContent = errText(e); x.hidden = false; };
+  $("#plGo").onclick = async () => {
+    if (!leaveOk()) return;
+    $("#plErr").hidden = true; $("#plGo").disabled = true;
+    try { const p = await (await api("/api/place", { json: { url: $("#plUrl").value, use: true } })).json(); goServer(p.url); }
+    catch (e) { fail("#plErr")(e); $("#plGo").disabled = false; }
+  };
+  const set = (json) => api("/api/share", { json }).then(() => drawPlaceLocal(), fail("#shErr"));
+  $("#shOn").checked = s.enabled; $("#shOn").onchange = (e) => { e.target.disabled = true; set({ enabled: e.target.checked }); };
+  $("#shCf").checked = s.codeformer; $("#shCf").onchange = (e) => set({ codeformer: e.target.checked });
+  $("#shMore").hidden = !s.enabled;
+  if (s.error) fail("#shErr")(new Error(s.error));
+  s.addresses.forEach((a) => {
+    const r = el("div", { className: "addr" });
+    r.innerHTML = `<img alt="Mã QR"><div><b></b><span class="muted small"></span><button class="link">Sao chép</button></div>`;
+    r.querySelector("img").src = "/api/share/qr?url=" + encodeURIComponent(a.url);
+    r.querySelector("b").textContent = a.url;
+    r.querySelector("span").textContent = a.kind === "lan" ? "Cùng mạng Wi-Fi / mạng nội bộ (chỉ dùng trên mạng tin cậy)" : "Tailscale: dùng được từ mọi nơi, đường truyền mã hoá";
+    r.querySelector("button").onclick = () => copyText(a.url);
+    $("#shAddr").appendChild(r);
+  });
+  if (!s.addresses.some((a) => a.kind === "tailscale"))
+    $("#shAddr").insertAdjacentHTML("beforeend", '<p class="hint">Muốn dùng từ ngoài văn phòng: cài Tailscale trên máy này và trên thiết bị của thành viên, địa chỉ mới sẽ hiện ở đây. Không mở cổng trên modem.</p>');
+  s.users.forEach((u) => {
+    const r = el("div", { className: "preset-row member" });
+    r.innerHTML = '<span></span><button class="link">Mật khẩu mới</button><button class="link danger">Xoá</button>';
+    r.querySelector("span").textContent = u.name;
+    const [pw, del] = r.querySelectorAll("button");
+    pw.onclick = async () => { if (confirm(`Tạo mật khẩu mới cho ${u.name}? Mật khẩu cũ và các máy đang đăng nhập sẽ bị thoát.`)) api(`/api/share/users/${u.id}/reset`, { method: "POST" }).then((x) => x.json()).then(drawPlaceLocal, fail("#shErr")); };
+    del.onclick = async () => { if (confirm(`Xoá thành viên ${u.name}? Ảnh đang mở và preset của người này trên máy chủ cũng bị xoá.`)) api(`/api/share/users/${u.id}`, { method: "DELETE" }).then(() => drawPlaceLocal(), fail("#shErr")); };
+    $("#shUsers").appendChild(r);
+  });
+  if (!s.users.length) $("#shUsers").innerHTML = '<div class="empty-note">Chưa có ai. Thêm thành viên để tạo mật khẩu đăng nhập.</div>';
+  if (secret?.password) {
+    const x = $("#shSecret"); x.hidden = false;
+    x.innerHTML = '<span>Mật khẩu của <b></b> (chỉ hiện một lần):</span><code></code><button class="link">Sao chép</button>';
+    x.querySelector("b").textContent = secret.name; x.querySelector("code").textContent = secret.password;
+    x.querySelector("button").onclick = () => copyText(secret.password);
+  }
+  const add = () => api("/api/share/users", { json: { name: $("#shName").value } }).then((x) => x.json()).then(drawPlaceLocal, fail("#shErr"));
+  $("#shAdd").onclick = add; $("#shName").onkeydown = (e) => { if (e.key === "Enter") add(); };
+}
+function copyText(t) { navigator.clipboard.writeText(t).then(() => toast("Đã sao chép"), () => toast("Không sao chép được, hãy chọn và chép tay")); }
+
 /* ------------------------------------------------------------------ khởi động */
 async function init() {
-  const cfg = await (await api("/api/config")).json();
+  initPlace();
+  let cfg;
+  try { cfg = await (await api("/api/config")).json(); } catch (e) { if (!$("#login").hidden) return; throw e; }
   S.cfg = cfg; S.defaults = cfg.defaults;
+  updatePlace();
+  if (await autoPlace()) return;
+  if (TOUCH) $("#fileInput").accept = "image/jpeg,image/png,image/webp";  // iPhone tự đổi HEIC sang JPEG
   try { S.userPresets = await (await api("/api/presets")).json(); } catch {}
   renderPresets(); renderTools(); updateChrome(); initCanvas();
   await refreshModels();
   if (!modelsHave("core")) downloadModels("core");
 
+  $("#presetToggle").onclick = () => document.body.classList.toggle("show-left");
+  $("#canvas").addEventListener("pointerdown", () => document.body.classList.remove("show-left"));
   $("#importBtn").onclick = importDialog; $("#importBtn2").onclick = importDialog;
   $("#fileInput").onchange = (e) => { importFiles(e.target.files); e.target.value = ""; };
   $("#bgFileInput").onchange = async (e) => {

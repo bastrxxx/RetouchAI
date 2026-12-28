@@ -4,7 +4,7 @@
 ; Biên dịch: chạy windows\build.ps1 (tự tải uv.exe và gói tiếng Việt rồi gọi ISCC).
 
 #define AppName "V-Creative"
-#define AppVersion "1.2.0"
+#define AppVersion "1.3.0"
 #define Src ".."
 
 [Setup]

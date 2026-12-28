@@ -82,6 +82,12 @@ def _entry(rgb) -> _Entry:
     return e
 
 
+def forget(rgb):
+    """Bỏ dữ liệu đã tính của một ảnh khỏi bộ nhớ (ảnh bị gỡ)."""
+    with _cache_lock:
+        _cache.pop(_key(rgb), None)
+
+
 def _hex(c):
     c = (c or "#ffffff").lstrip("#")
     return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))

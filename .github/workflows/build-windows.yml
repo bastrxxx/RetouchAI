@@ -87,7 +87,9 @@ jobs:
       # Chạy server thật, tải mô hình và gọi từng chức năng AI (xoá nền, màu, nâng cấp, phục hồi)
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: samples
+          sparse-checkout: |
+            samples
+            tests
           path: src
       - name: Feature self-test (real server + models)
         timeout-minutes: 75
@@ -96,6 +98,15 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
           & "$app\.venv\Scripts\python.exe" -X utf8 "$app\windows\selftest.py" "$PWD\src\samples\astronaut.jpg" core color codeformer maxim relight
           if ($LASTEXITCODE) { throw "self-test failed" }
+      # Máy chủ riêng (đăng nhập, tách ảnh từng người, hàng đợi) trên bản đã cài
+      - name: Private server test
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\RetouchAI"
+          Copy-Item src\tests "$app\tests" -Recurse -Force
+          & "$app\.venv\Scripts\python.exe" -X utf8 "$app\tests\test_share.py"
+          if ($LASTEXITCODE) { throw "share test failed" }
       # Máy chủ GitHub không có GPU: kiểm tra riêng việc tải được bộ thư viện bản CUDA (máy người dùng có NVIDIA)
       - name: Resolve CUDA builds (cu126, cu132)
         timeout-minutes: 40

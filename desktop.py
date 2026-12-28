@@ -156,8 +156,9 @@ def main():
         return
     port = free_port(7870 if "--serve" in sys.argv else 7860)
     threading.Thread(target=run_server, args=(port,), daemon=True).start()
-    from server import warmup
+    from server import start_sharing, warmup
     threading.Thread(target=warmup, daemon=True).start()
+    start_sharing()
     url = f"http://127.0.0.1:{port}/"
     for _ in range(100):  # chờ server sẵn sàng
         with socket.socket() as s:
@@ -173,9 +174,12 @@ def main():
     import webview
     _branding()
     icon = os.path.join(ROOT, "RetouchAI.ico")
+    webview.settings["ALLOW_DOWNLOADS"] = True  # tải ảnh đã xuất từ máy chủ riêng về máy này
     webview.create_window("V-Creative", url, js_api=NativeApi(), width=1440, height=900,
                           min_size=(1100, 680), background_color="#0f1013", text_select=False)
-    webview.start(icon=icon if os.path.exists(icon) else None)
+    # private_mode=False: nhớ đăng nhập máy chủ riêng giữa các lần mở app
+    webview.start(icon=icon if os.path.exists(icon) else None, private_mode=False,
+                  storage_path=os.path.join(_data_dir(), "webview"))
     os._exit(0)
 
 

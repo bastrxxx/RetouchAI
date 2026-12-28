@@ -52,3 +52,13 @@ bấm đúp ảnh để zoom · khi dùng cọ: `[` `]` đổi cỡ, giữ Space
 - `engine/` – `skin` (da, xoá mụn), `inpaint` (cọ Xoá), `features` (mắt/răng/môi), `reshape` (khuôn mặt), `color`, `background`, `pipeline`
 
 Hiệu năng (M1 Max): preview ~0,26 giây mỗi lần kéo slider; xuất ảnh 24MP ~5 giây (thêm ~40 giây nếu tách nền).
+
+## Máy chủ riêng cho nhóm
+
+Bấm **Máy này** trên thanh trên cùng → bật **Cho nhóm dùng máy này làm máy chủ** → thêm thành viên. Thành viên mở địa chỉ
+(hoặc quét mã QR) bằng trình duyệt trên máy tính / điện thoại, hoặc bấm **Máy này** trong app của họ rồi nhập địa chỉ.
+
+- Cùng Wi-Fi: dùng địa chỉ mạng nội bộ. Từ xa: cài Tailscale ở cả hai đầu, không mở cổng trên modem.
+- Mỗi người chỉ thấy ảnh của mình; ảnh tự xoá sau 2 giờ không dùng, ảnh đã xuất giữ 1 giờ.
+- CodeFormer mặc định tắt với thành viên (giấy phép phi thương mại).
+- Kiểm thử: `python tests/test_share.py`
